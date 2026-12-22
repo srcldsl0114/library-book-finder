@@ -60,8 +60,29 @@
     <div class="row">
       <label>開始位置（0始まり）<br><input type="number" id="mainPos" value="0" min="0" max="230"></label>
       <label>ページ番号<br><input type="number" id="mainPage" value="1" min="1" max="410"></label>
-      <label>bookId（0〜15624）<br><input type="number" id="bookId" value="0" min="0" max="15624"></label>
     </div>
+    <div class="row">
+      <label>基準位置（1冊目の場所）の指定方法<br>
+        <select id="baseMethod">
+          <option value="bookId" selected>bookId直接指定</option>
+          <option value="shelf">棚・段・冊目で指定</option>
+        </select>
+      </label>
+      <label>bookId（0〜15624）<br><input type="number" id="bookId" value="0" min="0" max="15624"></label>
+      <label>棚<br>
+        <select id="baseShelf" disabled>
+          <option value="0" selected>A棚</option><option value="1">B棚</option>
+          <option value="2">C棚</option><option value="3">D棚</option>
+          <option value="4">E棚</option><option value="5">F棚</option>
+          <option value="6">G棚</option><option value="7">H棚</option>
+          <option value="8">I棚</option><option value="9">J棚</option>
+          <option value="10">K棚</option><option value="11">L棚</option>
+        </select>
+      </label>
+      <label>段（1〜10）<br><input type="number" id="baseRow" value="1" min="1" max="10" disabled></label>
+      <label>冊目（1始まり）<br><input type="number" id="basePos" value="1" min="1" max="135" disabled></label>
+    </div>
+    <p class="hint" id="baseHint"></p>
   </fieldset>
 
   <fieldset>
@@ -73,7 +94,10 @@
     <div class="row">
       <label>開始位置（0始まり）<br><input type="number" id="neighborPos" value="60" min="0" max="230"></label>
       <label>ページ番号<br><input type="number" id="neighborPage" value="1" min="1" max="410"></label>
+      <label><br><input type="checkbox" id="allowCross"> 段・棚をまたいでもよい</label>
     </div>
+    <p class="hint">隣は基準位置の右隣（bookId+1）です。基準位置が段の最後だと右隣は次の段の1冊目になってしまうため、
+    通常はエラーにしてずらす提案を出します。段・棚をまたぐ配置でよければチェックしてください。</p>
   </fieldset>
 
 
@@ -109,9 +133,39 @@
         <input type="number" id="searchDelta" value="1" step="1" disabled>
       </label>
     </div>
+    <div class="row">
+      <label>基準位置（1冊目の場所）<br>
+        <select id="searchBaseMethod">
+          <option value="auto" selected>自動（従来通り端に寄せる）</option>
+          <option value="bookId">bookId直接指定</option>
+          <option value="shelf">棚・段・冊目で指定</option>
+        </select>
+      </label>
+      <label>bookId（0〜15624）<br>
+        <input type="number" id="searchBookId" value="0" min="0" max="15624" disabled>
+      </label>
+      <label>棚<br>
+        <select id="searchBaseShelf" disabled>
+          <option value="0" selected>A棚</option><option value="1">B棚</option>
+          <option value="2">C棚</option><option value="3">D棚</option>
+          <option value="4">E棚</option><option value="5">F棚</option>
+          <option value="6">G棚</option><option value="7">H棚</option>
+          <option value="8">I棚</option><option value="9">J棚</option>
+          <option value="10">K棚</option><option value="11">L棚</option>
+        </select>
+      </label>
+      <label>段（1〜10）<br><input type="number" id="searchBaseRow" value="1" min="1" max="10" disabled></label>
+      <label>冊目（1始まり）<br><input type="number" id="searchBasePos" value="1" min="1" max="135" disabled></label>
+      <label><br><input type="checkbox" id="searchAllowCross"> 段・棚をまたいでもよい</label>
+    </div>
+    <p class="hint" id="searchBaseHint"></p>
     <p class="hint">方向は実サイト調査で判明しています。1段は130冊で、右隣は+1、左隣は-1、
     下の本（1段下・同じ冊目）は+130、上の本は-130です（A棚1段1冊目=bookId 0、2段1冊目=130、B棚1段1冊目=1305）。
-    両冊が範囲内に入るよう、1冊目のbookIdは自動で調整します。
+    基準位置は左端に固定する必要はなく、位置関係さえ合っていればどこでも指定できます。
+    基準位置を「自動」にすると、両冊が範囲内に入るよう1冊目のbookIdを端に寄せます（従来通り）。
+    棚・段・冊目からbookIdへの変換は、A棚全体とB棚1段1冊目までが判明範囲で、B棚2冊目以降（C棚以降を含む）は
+    「各棚1305冊」と仮定した推定です。正確な場所を指定したい場合はbookId直接指定が確実です。
+    段や棚の端を超える方向指定は通常エラーになり、ずらす提案を出します（「段・棚をまたいでもよい」で許可できます）。
     「1文字目から」は両冊とも1文字目から一致させるため探索が必要です（重なる文字数が多いほど難しくなります）。
     「1行目以内」は隣の文字列が1行目（80文字）に収まる重ならない位置を自動で選んで即構成します。
     「位置指定」は隣の開始位置を指定して即構成します（1冊目と重なる位置は通常衝突します）。
@@ -124,9 +178,11 @@
     <p class="hint" id="searchProgress" aria-live="polite"></p>
     <div id="searchResult" style="display:none">
       <h2>1冊目のURL</h2>
+      <p class="hint" id="searchMainPosition"></p>
       <div class="urlbox"><a id="searchMainUrl" href="#" target="_blank" rel="noopener"></a></div>
       <button class="small" type="button" data-copy="searchMainUrl">コピー</button>
       <h2>隣の本のURL</h2>
+      <p class="hint" id="searchNeighborPosition"></p>
       <div class="urlbox"><a id="searchNeighborUrl" href="#" target="_blank" rel="noopener"></a></div>
       <button class="small" type="button" data-copy="searchNeighborUrl">コピー</button>
       <h2>座標</h2>
@@ -149,11 +205,13 @@
 
   <section id="result">
     <h2>本のURL</h2>
+    <p class="hint" id="mainPosition"></p>
     <div class="urlbox"><a id="mainUrl" href="#" target="_blank" rel="noopener"></a></div>
     <button class="small" type="button" data-copy="mainUrl">コピー</button>
 
     <div id="neighborResult">
       <h2>隣の本のURL</h2>
+      <p class="hint" id="neighborPosition"></p>
       <div class="urlbox"><a id="neighborUrl" href="#" target="_blank" rel="noopener"></a></div>
       <button class="small" type="button" data-copy="neighborUrl">コピー</button>
     </div>
@@ -225,6 +283,110 @@ const LibraryFinder = (() => {
     return out;
   }
 
+  /* ===== 棚・段・冊目とbookIdの対応 =====
+     実サイト調査で判明している範囲:
+     - A棚は10段。1〜9段は各130冊、10段は135冊、計1305冊
+       （A棚1段1冊目=bookId 0、2段1冊目=130、6段82冊目=731）
+     - B棚1段1冊目 = bookId 1305
+     - 棚はA〜L程度、各10段とみられるが、B棚の内部構成とC棚以降の
+       開始位置・各棚の総冊数は未確認。B棚2冊目以降は「各棚1305冊
+       （1〜9段各130冊＋10段135冊）」という推定で変換し、その旨を表示する。
+       推定だとL棚は1270冊（10段目は100冊）で合計15625冊に一致する */
+  const ROW_SIZE = 130;          // 1段の冊数（A棚10段目だけ135冊）
+  const SHELF_SIZE = 1305;       // A棚の総冊数（B棚開始位置）
+  const ROWS_PER_SHELF = 10;
+  const SHELF_LETTERS = "ABCDEFGHIJKL";
+
+  function rowCapacity(shelfIndex, row) {
+    if (row < ROWS_PER_SHELF) return ROW_SIZE;
+    if (shelfIndex === 0) return 135; // A棚10段目は確認済み
+    return 135; // 他の棚も同じと推定（未確認）
+  }
+
+  // 棚（0=A）・段（1〜10）・冊目（1始まり）→ bookId。
+  // exact=true は判明範囲（A棚全体とB棚1段1冊目）での変換
+  function positionToBookId(shelfIndex, row, pos) {
+    const errors = [];
+    if (!Number.isInteger(shelfIndex) || shelfIndex < 0 || shelfIndex >= SHELF_LETTERS.length)
+      errors.push(`棚はA〜Lで指定してください`);
+    if (!Number.isInteger(row) || row < 1 || row > ROWS_PER_SHELF)
+      errors.push(`段は1〜${ROWS_PER_SHELF}の整数にしてください`);
+    if (!Number.isInteger(pos) || pos < 1)
+      errors.push("冊目は1以上の整数にしてください");
+    if (errors.length) return { errors };
+    const capacity = rowCapacity(shelfIndex, row);
+    if (pos > capacity)
+      errors.push(`${SHELF_LETTERS[shelfIndex]}棚${row}段は${capacity}冊までです（${pos}冊目は指定できません）` +
+        (shelfIndex > 0 ? "。ただしB棚以降の段ごとの冊数は推定です" : ""));
+    const bookId = shelfIndex * SHELF_SIZE + (row - 1) * ROW_SIZE + (pos - 1);
+    if (bookId >= BOOKS_PER_ROOM)
+      errors.push(`その位置は部屋の冊数（${BOOKS_PER_ROOM}冊）を超えます（bookId換算 ${bookId}）。` +
+        "C棚以降の変換は推定のため、bookId直接指定も検討してください");
+    if (errors.length) return { errors };
+    const exact = shelfIndex === 0 || bookId === SHELF_SIZE;
+    return { errors: [], bookId, exact };
+  }
+
+  // bookId → 棚・段・冊目。判明範囲外は推定として exact=false
+  function bookIdToPosition(bookId) {
+    if (!Number.isInteger(bookId) || bookId < 0 || bookId >= BOOKS_PER_ROOM) return null;
+    const shelfIndex = Math.floor(bookId / SHELF_SIZE);
+    const within = bookId % SHELF_SIZE;
+    const row = Math.min(ROWS_PER_SHELF, Math.floor(within / ROW_SIZE) + 1);
+    const pos = within - (row - 1) * ROW_SIZE + 1;
+    const exact = shelfIndex === 0 || bookId === SHELF_SIZE;
+    const label = `${SHELF_LETTERS[shelfIndex]}棚 ${row}段 ${pos}冊目` + (exact ? "" : "（推定）");
+    return { shelfIndex, shelf: SHELF_LETTERS[shelfIndex], row, pos, exact, label };
+  }
+
+  /* 2冊の位置関係チェック。標準方向（右+1/左-1/下+130/上-130）では
+     段や棚の端を超える指定をエラーにし、ずらす提案を出す。
+     allowCross=true の場合は端をまたぐことを許可する（その旨は警告で示す）。
+     直接指定の差分（標準方向以外）は範囲内かどうかだけを見る */
+  function validatePairPosition(mainBookId, delta, allowCross) {
+    const errors = [], warnings = [];
+    const main = bookIdToPosition(mainBookId);
+    const neighborBookId = mainBookId + delta;
+    const neighbor = bookIdToPosition(neighborBookId);
+    if (!main) {
+      errors.push(`基準位置のbookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
+      return { errors, warnings, main, neighbor, neighborBookId };
+    }
+    if (!neighbor) {
+      errors.push(`隣のbookId（${mainBookId}${delta >= 0 ? "+" : ""}${delta}=${neighborBookId}）が範囲外です。` +
+        "基準位置をずらしてください");
+      return { errors, warnings, main, neighbor, neighborBookId };
+    }
+    const estimated = !main.exact || !neighbor.exact;
+    const crossNote = estimated
+      ? "（B棚2冊目以降の棚・段・冊目は推定変換のため、実際の位置関係は未確認です）" : "";
+    let problem = null, suggestion = "";
+    if (delta === 1 && !(main.shelfIndex === neighbor.shelfIndex && main.row === neighbor.row)) {
+      problem = `右隣の指定ですが、基準位置 ${main.label}（bookId ${mainBookId}）は段の最後で、` +
+        `+1 は ${neighbor.label} になってしまいます`;
+      suggestion = `基準位置を1冊前（bookId ${mainBookId - 1}）にするか、次の段の1冊目を基準にしてください`;
+    } else if (delta === -1 && !(main.shelfIndex === neighbor.shelfIndex && main.row === neighbor.row)) {
+      problem = `左隣の指定ですが、基準位置 ${main.label}（bookId ${mainBookId}）は段の最初で、` +
+        `-1 は ${neighbor.label} になってしまいます`;
+      suggestion = `基準位置を1冊後（bookId ${mainBookId + 1}）にするか、前の段の最後を基準にしてください`;
+    } else if (delta === ROW_SIZE && !(main.shelfIndex === neighbor.shelfIndex && neighbor.row === main.row + 1 && neighbor.pos === main.pos)) {
+      problem = `下の本の指定ですが、基準位置 ${main.label}（bookId ${mainBookId}）の1段下に同じ冊目がなく、` +
+        `+${ROW_SIZE} は ${neighbor.label} になってしまいます`;
+      suggestion = "基準位置を1段上にずらすか、冊目を変えてください";
+    } else if (delta === -ROW_SIZE && !(main.shelfIndex === neighbor.shelfIndex && neighbor.row === main.row - 1 && neighbor.pos === main.pos)) {
+      problem = `上の本の指定ですが、基準位置 ${main.label}（bookId ${mainBookId}）は1段目で、` +
+        `-${ROW_SIZE} は ${neighbor.label} になってしまいます`;
+      suggestion = "基準位置を1段下にずらしてください";
+    }
+    if (problem) {
+      if (allowCross) warnings.push(`${problem}。段・棚をまたぐ指定としてそのまま構成します${crossNote}`);
+      else errors.push(`${problem}。${suggestion}。段・棚をまたいでもよければ「段・棚をまたいでもよい」を有効にしてください${crossNote}`);
+    } else if (estimated && [1, -1, ROW_SIZE, -ROW_SIZE].includes(delta)) {
+      warnings.push(`位置関係は推定変換で確認しています${crossNote}`);
+    }
+    return { errors, warnings, main, neighbor, neighborBookId };
+  }
+
   const WILDCARD = "*"; // どの文字でもいい、という条件記号（本文の文字ではない）
 
   function invalidChars(text) {
@@ -265,14 +427,17 @@ const LibraryFinder = (() => {
     const main = prepareCondition(input.main, "本の条件", input.exactText);
     errors.push(...main.errors);
     let neighbor = null;
+    const warnings = [];
     if (input.neighbor && input.neighbor.text) {
       neighbor = prepareCondition(input.neighbor, "隣の本の条件", input.exactText);
       errors.push(...neighbor.errors);
-      const nb = input.bookId + delta;
-      if (Number.isInteger(delta) && (nb < 0 || nb >= BOOKS_PER_ROOM))
-        errors.push(`隣のbookId（${input.bookId}${delta >= 0 ? "+" : ""}${delta}=${nb}）が範囲外です`);
+      if (Number.isInteger(input.bookId) && Number.isInteger(delta) && delta !== 0) {
+        const pair = validatePairPosition(input.bookId, delta, !!input.allowCross);
+        errors.push(...pair.errors);
+        warnings.push(...pair.warnings);
+      }
     }
-    if (errors.length) return { errors };
+    if (errors.length) return { errors, warnings };
 
     // 位置p → 必要な座標桁 (desired - base) mod 30。同じ位置への要求が
     // 食い違えば衝突（位置と座標桁は1対1に対応する）
@@ -370,18 +535,23 @@ const LibraryFinder = (() => {
 
     const result = {
       errors: [],
+      warnings,
       coords: coords.map(String),
       main: {
         url: `${BASE_URL}/book/${bookCode(input.bookId, main.page)}`,
         preview: preview(conditions[0]),
         span: [main.pos, main.pos + main.effective.length],
         wildcards: wildcardPositions(main),
+        bookId: input.bookId,
+        position: bookIdToPosition(input.bookId),
       },
       neighbor: neighbor ? {
         url: `${BASE_URL}/book/${bookCode(input.bookId + delta, neighbor.page)}`,
         preview: preview(conditions[1]),
         span: [neighbor.pos, neighbor.pos + neighbor.effective.length],
         wildcards: wildcardPositions(neighbor),
+        bookId: input.bookId + delta,
+        position: bookIdToPosition(input.bookId + delta),
       } : null,
     };
     return result;
@@ -436,14 +606,30 @@ const LibraryFinder = (() => {
       errors.push("bookId差分は0でない整数にしてください");
     else if (Math.abs(input.delta) >= BOOKS_PER_ROOM)
       errors.push(`bookId差分の絶対値は${BOOKS_PER_ROOM - 1}以下にしてください`);
+    // 基準位置（1冊目のbookId）が指定されていれば位置関係も検証する。
+    // 未指定なら従来通り、両冊が範囲内に入る端に自動で寄せる
+    if (input.mainBookId !== undefined && input.mainBookId !== null) {
+      if (!Number.isInteger(input.mainBookId) || input.mainBookId < 0 || input.mainBookId >= BOOKS_PER_ROOM)
+        errors.push(`基準位置のbookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
+      else if (Number.isInteger(input.delta) && input.delta !== 0) {
+        const pair = validatePairPosition(input.mainBookId, input.delta, !!input.allowCross);
+        errors.push(...pair.errors);
+      }
+    }
     return errors;
   }
 
-  // 探索状態を作る。mainBookIdは差分から自動で決める（両冊が範囲内に入る端）
+  // 基準位置の決定: 指定があればそれを使い、無ければ差分から自動で決める
+  function resolveMainBookId(input) {
+    if (input.mainBookId !== undefined && input.mainBookId !== null) return input.mainBookId;
+    return input.delta > 0 ? 0 : -input.delta;
+  }
+
+  // 探索状態を作る。基準位置は input.mainBookId で指定でき、未指定なら自動
   function createSearch(input) {
     const errors = validateSearch(input);
     if (errors.length) return { errors };
-    const mainBookId = input.delta > 0 ? 0 : -input.delta;
+    const mainBookId = resolveMainBookId(input);
     const neighborBookId = mainBookId + input.delta;
     const overlap = Math.min(input.mainText.length, input.neighborText.length);
     const wantDiff = [];
@@ -663,7 +849,7 @@ const LibraryFinder = (() => {
   function constructPair(input) {
     const errors = validateSearch(input);
     if (errors.length) return { errors };
-    const mainBookId = input.delta > 0 ? 0 : -input.delta;
+    const mainBookId = resolveMainBookId(input);
     const mainLen = input.mainText.length;
     const neighLen = input.neighborText.length;
     let neighborPos;
@@ -686,6 +872,7 @@ const LibraryFinder = (() => {
     const result = solve({
       bookId: mainBookId,
       neighborDelta: input.delta,
+      allowCross: !!input.allowCross,
       exactText: true,
       main: { text: withSpace ? input.mainText + " " : input.mainText, pos: 0, page: 1 },
       neighbor: { text: neighText, pos: neighborPos, page: 1 },
@@ -703,6 +890,7 @@ const LibraryFinder = (() => {
     return solve({
       bookId: state.mainBookId,
       neighborDelta: state.input.delta,
+      allowCross: !!state.input.allowCross,
       lowDigits: state.found,
       exactText: true,
       main: { text: withSpace ? mainText + " " : mainText, pos: 0, page: 1 },
@@ -710,7 +898,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WILDCARD, WINDOW, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair };
+  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_SIZE, SHELF_LETTERS, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -740,14 +928,78 @@ if (typeof document !== "undefined") {
     el.append(document.createTextNode(text.slice(e)));
   }
 
+  // 基準位置の入力を読み取る。method: auto（探索のみ）/ bookId / shelf
+  function readBasePosition(ids) {
+    const method = $(ids.method).value;
+    if (method === "auto") return { bookId: null, errors: [] };
+    if (method === "bookId") {
+      const bookId = num(ids.bookId);
+      if (!Number.isInteger(bookId) || bookId < 0 || bookId >= LibraryFinder.BOOKS_PER_ROOM)
+        return { bookId: null, errors: [`基準位置のbookIdは0〜${LibraryFinder.BOOKS_PER_ROOM - 1}の整数にしてください`] };
+      return { bookId, errors: [] };
+    }
+    const converted = LibraryFinder.positionToBookId(
+      Number($(ids.shelf).value), num(ids.row), num(ids.pos));
+    if (converted.errors.length) return { bookId: null, errors: converted.errors };
+    return { bookId: converted.bookId, errors: [], exact: converted.exact };
+  }
+
+  function baseHintText(ids) {
+    const method = $(ids.method).value;
+    if (method === "auto")
+      return "基準位置は自動で端に寄せます。場所を指定したい場合はbookId直接指定か棚・段・冊目を選んでください。";
+    const base = readBasePosition(ids);
+    if (base.errors.length) return base.errors.join(" ");
+    const position = LibraryFinder.bookIdToPosition(base.bookId);
+    const exactNote = position.exact
+      ? "判明範囲の変換です。"
+      : "B棚2冊目以降（C棚以降を含む）の変換は「各棚1305冊」と仮定した推定です。正確な場所はbookId直接指定が確実です。";
+    return `基準位置: ${position.label}（bookId ${base.bookId}）。${exactNote}`;
+  }
+
+  function syncBaseControls(ids) {
+    const method = $(ids.method).value;
+    $(ids.bookId).disabled = method !== "bookId";
+    $(ids.shelf).disabled = method !== "shelf";
+    $(ids.row).disabled = method !== "shelf";
+    $(ids.pos).disabled = method !== "shelf";
+    $(ids.hint).textContent = baseHintText(ids);
+  }
+
+  const composeBaseIds = {
+    method: "baseMethod", bookId: "bookId", shelf: "baseShelf",
+    row: "baseRow", pos: "basePos", hint: "baseHint",
+  };
+  const searchBaseIds = {
+    method: "searchBaseMethod", bookId: "searchBookId", shelf: "searchBaseShelf",
+    row: "searchBaseRow", pos: "searchBasePos", hint: "searchBaseHint",
+  };
+  for (const ids of [composeBaseIds, searchBaseIds]) {
+    for (const key of ["method", "bookId", "shelf", "row", "pos"]) {
+      $(ids[key]).addEventListener("change", () => syncBaseControls(ids));
+      $(ids[key]).addEventListener("input", () => syncBaseControls(ids));
+    }
+    syncBaseControls(ids);
+  }
+
+  function positionText(book) {
+    if (!book || !book.position) return "";
+    return `${book.position.label}（bookId ${book.bookId}）` +
+      (book.position.exact ? "" : " ※棚・段・冊目は推定変換です");
+  }
+
   function generate() {
-    const result = LibraryFinder.solve({
-      bookId: num("bookId"),
-      main: { text: $("mainText").value, pos: num("mainPos"), page: num("mainPage") },
-      neighbor: $("useNeighbor").checked
-        ? { text: $("neighborText").value, pos: num("neighborPos"), page: num("neighborPage") }
-        : null,
-    });
+    const base = readBasePosition(composeBaseIds);
+    const result = base.errors.length
+      ? { errors: base.errors }
+      : LibraryFinder.solve({
+          bookId: base.bookId,
+          allowCross: $("allowCross").checked,
+          main: { text: $("mainText").value, pos: num("mainPos"), page: num("mainPage") },
+          neighbor: $("useNeighbor").checked
+            ? { text: $("neighborText").value, pos: num("neighborPos"), page: num("neighborPage") }
+            : null,
+        });
     const errorEl = $("error"), resultEl = $("result");
     if (result.errors.length) {
       errorEl.textContent = result.errors.join("\n");
@@ -755,8 +1007,10 @@ if (typeof document !== "undefined") {
       resultEl.style.display = "none";
       return;
     }
-    errorEl.style.display = "none";
+    errorEl.style.display = result.warnings && result.warnings.length ? "block" : "none";
+    errorEl.textContent = (result.warnings || []).join("\n");
     resultEl.style.display = "block";
+    $("mainPosition").textContent = positionText(result.main);
     $("mainUrl").textContent = result.main.url;
     $("mainUrl").href = result.main.url;
     renderPreview($("mainPreview"), result.main.preview, result.main.span, result.main.wildcards);
@@ -765,6 +1019,7 @@ if (typeof document !== "undefined") {
     $("neighborResult").style.display = hasNeighbor ? "" : "none";
     $("neighborPreviewWrap").style.display = hasNeighbor ? "" : "none";
     if (hasNeighbor) {
+      $("neighborPosition").textContent = positionText(result.neighbor);
       $("neighborUrl").textContent = result.neighbor.url;
       $("neighborUrl").href = result.neighbor.url;
       renderPreview($("neighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
@@ -966,9 +1221,13 @@ if (typeof document !== "undefined") {
       $("searchProgress").textContent += "\n" + result.errors.join("\n");
       return;
     }
+    if (result.warnings && result.warnings.length)
+      $("searchProgress").textContent += "\n" + result.warnings.join("\n");
     $("searchResult").style.display = "block";
+    $("searchMainPosition").textContent = positionText(result.main);
     $("searchMainUrl").textContent = result.main.url;
     $("searchMainUrl").href = result.main.url;
+    $("searchNeighborPosition").textContent = positionText(result.neighbor);
     $("searchNeighborUrl").textContent = result.neighbor.url;
     $("searchNeighborUrl").href = result.neighbor.url;
     $("searchCoords").textContent = `(${result.coords.join(", ")})`;
@@ -986,21 +1245,9 @@ if (typeof document !== "undefined") {
       return;
     }
     const result = LibraryFinder.solveSearch(searchState);
-    $("searchProgress").textContent =
+    showPairResult(result,
       `見つかりました（${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
-      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`;
-    if (result.errors.length) {
-      $("searchProgress").textContent += "\n" + result.errors.join("\n");
-      return;
-    }
-    $("searchResult").style.display = "block";
-    $("searchMainUrl").textContent = result.main.url;
-    $("searchMainUrl").href = result.main.url;
-    $("searchNeighborUrl").textContent = result.neighbor.url;
-    $("searchNeighborUrl").href = result.neighbor.url;
-    $("searchCoords").textContent = `(${result.coords.join(", ")})`;
-    renderPreview($("searchMainPreview"), result.main.preview, result.main.span, result.main.wildcards);
-    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
+      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`);
   }
 
   // Workerが使えない環境向け: メインスレッドで細切れに実行する。
@@ -1174,10 +1421,17 @@ if (typeof document !== "undefined") {
   }
 
   $("searchStart").addEventListener("click", async () => {
+    const base = readBasePosition(searchBaseIds);
+    if (base.errors.length) {
+      $("searchProgress").textContent = base.errors.join("\n");
+      return;
+    }
     const input = {
       mainText: $("searchMainText").value,
       neighborText: $("searchNeighborText").value,
       delta: searchDelta(),
+      mainBookId: base.bookId, // nullなら自動（従来通り端に寄せる）
+      allowCross: $("searchAllowCross").checked,
     };
     const placement = $("searchPlacement").value;
     if (placement !== "first") {
