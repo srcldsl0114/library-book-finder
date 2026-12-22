@@ -82,6 +82,7 @@
 <main>
   <h1>欲しい本ファインダー</h1>
   <p class="sub">図書館サイト（the-library.ls8h.com）で、決めた文字列が入った本と、その隣の本のURLを作ります。
+  真ん中＋右・左・上・下の5冊を同時に作る「4方向同時モード」もあります。
   指定できるのは<strong>1ページ目の冒頭231文字</strong>までです。</p>
   <ol class="steps">
     <li>1. 文字列を入れる</li>
@@ -215,6 +216,91 @@
       「前に空白があってもよい」は、探索では空白も条件になるため重なり条件が増えることがあります
       （「独立して見えればよい」では前後の空白が常に対象です）。</p>
     </details>
+  </fieldset>
+
+  <fieldset>
+    <legend>4方向同時モード（真ん中＋右・左・上・下）</legend>
+    <p class="hint" style="margin-top:2px">真ん中の本と、その右隣・左隣・上の本・下の本の計5冊を同時に作ります。
+    各文字列は前後に空白を置いて独立して見える形にし、位置をずらして重ならないように置くので、探索なしで即構成します。
+    合計が1行目（80文字）に収まれば1行目以内に、収まらなければ冒頭231文字の範囲に置きます。</p>
+
+    <label>真ん中の本の文字列（空でもOK）
+      <input type="text" id="fourCenterText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけです。</p>
+    <p class="field-error" id="fourCenterTextError" role="alert"></p>
+
+    <label>右隣の文字列
+      <input type="text" id="fourRightText" value="https:example.com" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="field-error" id="fourRightTextError" role="alert"></p>
+    <label>左隣の文字列
+      <input type="text" id="fourLeftText" value="https:example.com" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="field-error" id="fourLeftTextError" role="alert"></p>
+    <label>上の本の文字列
+      <input type="text" id="fourAboveText" value="https:example.com" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="field-error" id="fourAboveTextError" role="alert"></p>
+    <label>下の本の文字列
+      <input type="text" id="fourBelowText" value="https:example.com" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="field-hint">URLなら https:example.com の形で。* を入れるとその位置は自由になります（例: https:*****.com）。
+    隣の文字列も空にできます（その本には条件を付けません）。</p>
+    <p class="field-error" id="fourBelowTextError" role="alert"></p>
+
+    <details>
+      <summary>詳細設定（場所の指定）</summary>
+      <div class="row">
+        <label>基準位置（真ん中の場所）<br>
+          <select id="fourBaseMethod">
+            <option value="random" selected>ランダム（4方向全部が隣り合える範囲でどこでも）</option>
+            <option value="bookId">bookId直接指定</option>
+            <option value="shelf">棚・段・冊目で指定</option>
+          </select>
+        </label>
+        <label>bookId（0〜15624）<br>
+          <input type="number" id="fourBookId" value="569" min="0" max="15624" disabled>
+        </label>
+        <label>棚<br>
+          <select id="fourBaseShelf" disabled>
+            <option value="0" selected>A棚</option><option value="1">B棚</option>
+            <option value="2">C棚</option><option value="3">D棚</option>
+            <option value="4">E棚</option><option value="5">F棚</option>
+            <option value="6">G棚</option><option value="7">H棚</option>
+            <option value="8">I棚</option><option value="9">J棚</option>
+            <option value="10">K棚</option><option value="11">L棚</option>
+          </select>
+        </label>
+        <label>段（1〜10）<br><input type="number" id="fourBaseRow" value="5" min="1" max="10" disabled></label>
+        <label>冊目（1始まり）<br><input type="number" id="fourBasePos" value="50" min="1" max="135" disabled></label>
+      </div>
+      <p class="hint" id="fourBaseHint"></p>
+      <p class="hint">ランダムは、部屋全体（A〜L棚）のうち、右・左・上・下の全部が段・棚の端を超えない位置
+      （1段目・10段目・段の端を避けた位置）から実行のたびに選びます。
+      場所を指定した場合、4方向のどれかが端を超えるとエラーになります。</p>
+    </details>
+
+    <div class="estimate">
+      <span class="badge">即構成</span><strong>推定 約0秒</strong>
+      <span class="detail">5冊分の文字列を位置をずらして置くので、探索なしで即構成します。</span>
+    </div>
+    <button id="fourStart" type="button" class="primary">5冊のURLを作る</button>
+    <p class="hint" id="fourProgress" aria-live="polite" style="white-space:pre-wrap"></p>
+
+    <div id="fourResult" style="display:none">
+      <div class="url-actions" style="margin-top:10px">
+        <button class="small" type="button" id="fourCopyAll">5冊分まとめてコピー</button>
+      </div>
+      <div id="fourBooks"></div>
+      <details>
+        <summary>座標とプレビュー</summary>
+        <h2>座標</h2>
+        <p class="coords" id="fourCoords"></p>
+        <div id="fourPreviews"></div>
+        <p class="hint">黄色が指定した文字列（前後の空白込み）、水色は * の位置に実際に生成された文字です。</p>
+      </details>
+    </div>
   </fieldset>
 
   <details>
@@ -575,27 +661,13 @@ const LibraryFinder = (() => {
     }
     if (errors.length) return { errors, warnings };
 
-    // 位置p → 必要な座標桁 (desired - base) mod 30。同じ位置への要求が
-    // 食い違えば衝突（位置と座標桁は1対1に対応する）
-    const required = new Map(); // pos -> {digit, from}
-    const conflicts = [];
     const conditions = [
       { ...main, bookId: input.bookId, label: "本" },
       ...(neighbor ? [{ ...neighbor, bookId: input.bookId + delta, label: "隣の本" }] : []),
     ];
-    for (const cond of conditions) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW, input.lowDigits);
-      [...cond.effective].forEach((ch, i) => {
-        if (ch === WILDCARD) return; // どの文字でもいい位置は座標桁を拘束しない
-        const pos = cond.pos + i;
-        const digit = (ALPHABET.indexOf(ch) - base[pos] + 30) % 30;
-        const prev = required.get(pos);
-        if (prev && prev.digit !== digit) conflicts.push({ pos, a: prev.from, b: cond.label });
-        else required.set(pos, { digit, from: cond.label });
-      });
-    }
-    if (conflicts.length) {
-      const positions = conflicts.map((c) => c.pos).join(", ");
+    const built = buildBooks(conditions, input.lowDigits);
+    if (built.conflicts.length) {
+      const positions = built.conflicts.map((c) => c.pos).join(", ");
       let suggestion = "";
       if (neighbor) {
         // 隣の条件をずらして重なりを避ける最寄りの開始位置を探す
@@ -612,6 +684,38 @@ const LibraryFinder = (() => {
       return { errors: [`条件が衝突しています（位置 ${positions} で、本と隣の本が同じ座標桁に違う値を要求しています）。開始位置をずらしてください${suggestion}`] };
     }
 
+    return {
+      errors: [],
+      warnings,
+      coords: built.coords,
+      main: built.books[0],
+      neighbor: neighbor
+        ? { ...built.books[1], delta, directionLabel: directionLabel(delta) }
+        : null,
+    };
+  }
+
+  /* 条件群（各条件は {effective, pos, page, bookId, label}）から
+     共通の座標と各本のURL・プレビューを構成する核。
+     位置p → 必要な座標桁 (desired - base) mod 30。同じ位置への要求が
+     食い違えば衝突（位置と座標桁は1対1に対応する）として conflicts に返す。
+     条件の位置範囲が互いに重ならなければ衝突は起きない */
+  function buildBooks(conditions, lowDigits) {
+    const required = new Map(); // pos -> {digit, from}
+    const conflicts = [];
+    for (const cond of conditions) {
+      const base = baseStream(cond.bookId, cond.page, WINDOW, lowDigits);
+      [...cond.effective].forEach((ch, i) => {
+        if (ch === WILDCARD) return; // どの文字でもいい位置は座標桁を拘束しない
+        const pos = cond.pos + i;
+        const digit = (ALPHABET.indexOf(ch) - base[pos] + 30) % 30;
+        const prev = required.get(pos);
+        if (prev && prev.digit !== digit) conflicts.push({ pos, a: prev.from, b: cond.label });
+        else required.set(pos, { digit, from: cond.label });
+      });
+    }
+    if (conflicts.length) return { conflicts, coords: null, books: null };
+
     // 座標を組み立てる: 軸aの高位桁列 q[k]（位置 3k+a の要求、無ければ0）
     const coords = [];
     const encoded = []; // zigzag済み座標（BigInt）
@@ -624,7 +728,7 @@ const LibraryFinder = (() => {
       }
       let low = 0n, lowPlace = 1n;
       for (let k = 0; k < 4; k++) {
-        low += BigInt(input.lowDigits ? input.lowDigits[axis * 4 + k] : 0) * lowPlace;
+        low += BigInt(lowDigits ? lowDigits[axis * 4 + k] : 0) * lowPlace;
         lowPlace *= 30n;
       }
       const e = high * BigInt(COORD_BASE) + low;
@@ -652,7 +756,7 @@ const LibraryFinder = (() => {
     }
 
     function preview(cond) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW, input.lowDigits);
+      const base = baseStream(cond.bookId, cond.page, WINDOW, lowDigits);
       const chars = base.map((v, pos) => {
         const req = required.get(pos);
         return ALPHABET[(v + (req ? req.digit : 0)) % 30];
@@ -669,30 +773,18 @@ const LibraryFinder = (() => {
       return positions;
     }
 
-    const result = {
-      errors: [],
-      warnings,
+    return {
+      conflicts: [],
       coords: coords.map(String),
-      main: {
-        url: `${BASE_URL}/book/${bookCode(input.bookId, main.page)}`,
-        preview: preview(conditions[0]),
-        span: [main.pos, main.pos + main.effective.length],
-        wildcards: wildcardPositions(main),
-        bookId: input.bookId,
-        position: bookIdToPosition(input.bookId),
-      },
-      neighbor: neighbor ? {
-        url: `${BASE_URL}/book/${bookCode(input.bookId + delta, neighbor.page)}`,
-        preview: preview(conditions[1]),
-        span: [neighbor.pos, neighbor.pos + neighbor.effective.length],
-        wildcards: wildcardPositions(neighbor),
-        bookId: input.bookId + delta,
-        position: bookIdToPosition(input.bookId + delta),
-        delta,
-        directionLabel: directionLabel(delta),
-      } : null,
+      books: conditions.map((cond) => ({
+        url: `${BASE_URL}/book/${bookCode(cond.bookId, cond.page)}`,
+        preview: preview(cond),
+        span: [cond.pos, cond.pos + cond.effective.length],
+        wildcards: wildcardPositions(cond),
+        bookId: cond.bookId,
+        position: bookIdToPosition(cond.bookId),
+      })),
     };
-    return result;
   }
 
 
@@ -1107,6 +1199,144 @@ const LibraryFinder = (() => {
     };
   }
 
+  /* ===== 4方向同時モード =====
+     真ん中の1冊と右隣（+1）・左隣（-1）・上の本（-130）・下の本（+130）の
+     計5冊を、同じ座標で同時に構成する。各文字列は前後に空白を置いて
+     独立して見える形にし、条件の位置範囲が互いに重ならないよう
+     冒頭から順に割り当てる。範囲が重ならなければ座標桁の要求は
+     衝突しないので、探索なしで即構成できる。
+     合計が1行目（80文字）に収まればその範囲に、収まらなければ
+     冒頭231文字の範囲に割り当てる。真ん中の文字列は空でもよい */
+  const FOUR_DIRECTIONS = [
+    { key: "right", delta: 1, label: "右隣" },
+    { key: "left", delta: -1, label: "左隣" },
+    { key: "above", delta: -ROW_SIZE, label: "上の本" },
+    { key: "below", delta: ROW_SIZE, label: "下の本" },
+  ];
+
+  // 4方向全部が段・棚の端を超えない真ん中の位置の候補（部屋全体）
+  let fourDirectionCandidatesCache = null;
+  function randomFourDirectionCandidates() {
+    if (!fourDirectionCandidatesCache) {
+      const candidates = [];
+      for (let bookId = 0; bookId < BOOKS_PER_ROOM; bookId++) {
+        if (FOUR_DIRECTIONS.every((d) =>
+          validatePairPosition(bookId, d.delta, false).errors.length === 0))
+          candidates.push(bookId);
+      }
+      fourDirectionCandidatesCache = candidates;
+    }
+    return { candidates: fourDirectionCandidatesCache, scope: "部屋全体（A〜L棚）" };
+  }
+
+  function randomFourDirectionBaseBookId(rng) {
+    const { candidates, scope } = randomFourDirectionCandidates();
+    if (!candidates.length)
+      return { errors: ["ランダムに選べる基準位置がありません"] };
+    let r = typeof rng === "function" ? rng() : Math.random();
+    if (!Number.isFinite(r)) r = 0;
+    const index = Math.min(candidates.length - 1, Math.max(0, Math.floor(r * candidates.length)));
+    return { errors: [], bookId: candidates[index], scope, candidateCount: candidates.length };
+  }
+
+  // input: {centerText（空可）, rightText, leftText, aboveText, belowText,
+  //         mainBookId（真ん中のbookId。null/未指定ならランダム）, rng（テスト用）}
+  function constructFourDirections(input) {
+    const specs = [
+      { key: "center", delta: 0, label: "真ん中", text: input.centerText || "" },
+      ...FOUR_DIRECTIONS.map((d) => ({ ...d, text: input[d.key + "Text"] || "" })),
+    ];
+    const errors = [], warnings = [];
+    for (const spec of specs) {
+      const bad = invalidChars(spec.text);
+      if (bad.length)
+        errors.push(`${spec.label}の文字列: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}` +
+          `（使えるのは a-z と . , : と空白、それとワイルドカード * です）` +
+          (bad.some((c) => /[A-Z]/.test(c)) ? "（大文字は小文字にしてください）" : "") +
+          (bad.includes("/") ? "（/ は使えないので https:example.com の形にしてください）" : ""));
+    }
+    if (!specs.some((s) => s.text))
+      errors.push("文字列を1つ以上入れてください（真ん中は空でも大丈夫です）");
+
+    // 基準位置（真ん中）: 指定があれば4方向全部の位置関係を検証し、
+    // 無ければ4方向全部が端を超えない範囲からランダムに選ぶ
+    let centerBookId = input.mainBookId;
+    let random = false, scope = null;
+    if (centerBookId === undefined || centerBookId === null) {
+      const picked = randomFourDirectionBaseBookId(input.rng);
+      if (picked.errors.length) errors.push(...picked.errors);
+      else { centerBookId = picked.bookId; random = true; scope = picked.scope; }
+    } else if (!Number.isInteger(centerBookId) || centerBookId < 0 || centerBookId >= BOOKS_PER_ROOM) {
+      errors.push(`基準位置のbookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
+    } else {
+      for (const d of FOUR_DIRECTIONS) {
+        const pair = validatePairPosition(centerBookId, d.delta, false);
+        for (const e of pair.errors) errors.push(`${d.label}: ${e}`);
+        warnings.push(...pair.warnings);
+      }
+    }
+    if (errors.length) return { errors, warnings };
+
+    // 位置割り当て: 空でない文字列に前後の空白を付け、冒頭から順に並べる。
+    // 合計が80文字以内なら1行目に収まり、超える場合は231文字まで使う
+    const blocks = specs.filter((s) => s.text);
+    const totalLength = blocks.reduce((sum, s) => sum + s.text.length + 2, 0);
+    if (totalLength > WINDOW) {
+      const detail = blocks.map((s) => `${s.label}${s.text.length}文字`).join("＋");
+      return { errors: [`文字列が長すぎて冒頭${WINDOW}文字に収まりません（${detail}＋前後の空白${blocks.length * 2}文字＝${totalLength}文字）。どれかの文字列を短くしてください`], warnings };
+    }
+    let cursor = 0;
+    const conditions = specs.map((spec) => {
+      if (!spec.text) {
+        // 条件なしの本もURLとプレビューは出す（ span は空 ）
+        return { ...spec, effective: "", pos: 0, page: 1, bookId: centerBookId + spec.delta, textPos: null };
+      }
+      const condPos = cursor;
+      cursor += spec.text.length + 2;
+      return {
+        ...spec,
+        effective: " " + spec.text + " ",
+        pos: condPos,
+        page: 1,
+        bookId: centerBookId + spec.delta,
+        textPos: condPos + 1, // 文字列本体の開始位置（直前は空白）
+      };
+    });
+
+    const built = buildBooks(conditions, null);
+    if (built.conflicts.length) {
+      // 位置範囲は重ならない割り当てなので通常は起きない
+      const positions = built.conflicts.map((c) => c.pos).join(", ");
+      return { errors: [`条件が衝突しています（位置 ${positions}）。文字列を短くしてください`], warnings };
+    }
+    const books = conditions.map((cond, i) => ({
+      ...built.books[i],
+      key: cond.key,
+      label: cond.label,
+      delta: cond.delta,
+      directionLabel: cond.key === "center" ? "真ん中" : directionLabel(cond.delta),
+      text: cond.text,
+      textPos: cond.textPos,
+      condPos: cond.text ? cond.pos : null,
+    }));
+    const byKey = {};
+    for (const book of books) byKey[book.key] = book;
+    return {
+      errors: [], warnings,
+      coords: built.coords,
+      books,
+      center: byKey.center,
+      neighbors: {
+        right: byKey.right, left: byKey.left,
+        above: byKey.above, below: byKey.below,
+      },
+      centerBookId,
+      random, scope,
+      totalLength,
+      withinFirstLine: totalLength <= 80,
+    };
+  }
+
   // 見つかった lowDigits から両冊のURL等を構成する。
   // 1冊目の文字列の直後には区切り空白を入れる（隣の条件がその位置まで
   // 届いている場合は衝突回避のため入れない）
@@ -1126,7 +1356,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_STARTS, SHELF_LETTERS, MAX_LEADING_SPACES, baseStream, invalidChars, solve, effectiveOverlap, searchPlan, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId, directionLabel };
+  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_STARTS, SHELF_LETTERS, MAX_LEADING_SPACES, baseStream, invalidChars, solve, effectiveOverlap, searchPlan, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId, directionLabel, constructFourDirections, randomFourDirectionCandidates, randomFourDirectionBaseBookId };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -1162,6 +1392,7 @@ if (typeof document !== "undefined") {
   // 無効な場合は方向が関係ないので部屋全体から選ぶ）
   function baseDelta(ids) {
     if (ids.method === "searchBaseMethod") return searchDelta();
+    if (ids.method === "fourBaseMethod") return "four"; // 4方向同時モード
     return $("useNeighbor").checked ? composeDelta() : null;
   }
   function readBasePosition(ids) {
@@ -1169,6 +1400,11 @@ if (typeof document !== "undefined") {
     if (method === "auto") return { bookId: null, errors: [] };
     if (method === "random") {
       const delta = baseDelta(ids);
+      if (delta === "four") {
+        const picked = LibraryFinder.randomFourDirectionBaseBookId();
+        if (picked.errors.length) return { bookId: null, errors: picked.errors };
+        return { bookId: picked.bookId, errors: [], random: true, scope: picked.scope };
+      }
       if (delta === null) {
         const bookId = Math.floor(Math.random() * LibraryFinder.BOOKS_PER_ROOM);
         return { bookId, errors: [], random: true, scope: "部屋全体（A〜L棚）" };
@@ -1195,6 +1431,9 @@ if (typeof document !== "undefined") {
       return "基準位置は自動で端に寄せます。場所を指定したい場合はbookId直接指定か棚・段・冊目を選んでください。";
     if (method === "random") {
       const delta = baseDelta(ids);
+      if (delta === "four")
+        return "基準位置（真ん中）は実行のたびに、部屋全体（A〜L棚）のうち右・左・上・下の全部が" +
+          "段・棚の端を超えない位置からランダムに選びます。再実行すると場所が変わりえます。";
       if (delta === null)
         return "基準位置は実行のたびに、部屋全体（A〜L棚）からランダムに選びます。再実行すると場所が変わりえます。";
       return `基準位置は実行のたびに、部屋全体（A〜L棚）のうち指定方向（${LibraryFinder.directionLabel(delta)}）で` +
@@ -1226,7 +1465,11 @@ if (typeof document !== "undefined") {
     method: "searchBaseMethod", bookId: "searchBookId", shelf: "searchBaseShelf",
     row: "searchBaseRow", pos: "searchBasePos", hint: "searchBaseHint",
   };
-  for (const ids of [composeBaseIds, searchBaseIds]) {
+  const fourBaseIds = {
+    method: "fourBaseMethod", bookId: "fourBookId", shelf: "fourBaseShelf",
+    row: "fourBaseRow", pos: "fourBasePos", hint: "fourBaseHint",
+  };
+  for (const ids of [composeBaseIds, searchBaseIds, fourBaseIds]) {
     for (const key of ["method", "bookId", "shelf", "row", "pos"]) {
       $(ids[key]).addEventListener("change", () => syncBaseControls(ids));
       $(ids[key]).addEventListener("input", () => syncBaseControls(ids));
@@ -1801,6 +2044,94 @@ if (typeof document !== "undefined") {
     $("searchProgress").textContent = `停止しました（${trials.toLocaleString()}回試行）`;
   });
 
+  /* ===== 4方向同時モードUI ===== */
+  let fourResultBooks = [];
+  function renderFourResult(result, base) {
+    fourResultBooks = result.books;
+    const booksEl = $("fourBooks"), previewsEl = $("fourPreviews");
+    booksEl.textContent = "";
+    previewsEl.textContent = "";
+    for (const book of result.books) {
+      const heading = document.createElement("h2");
+      heading.textContent = book.key === "center" ? "真ん中の本のURL" : `${book.directionLabel}のURL`;
+      const position = document.createElement("p");
+      position.className = "hint";
+      position.textContent = (book.key === "center" ? "" : `${book.directionLabel}：`) +
+        positionText(book) +
+        (book.text
+          ? `（文字列は${book.textPos}文字目から、前後に空白）`
+          : "（条件なし）");
+      const urlbox = document.createElement("div");
+      urlbox.className = "urlbox";
+      const link = document.createElement("a");
+      link.href = book.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = book.url;
+      urlbox.append(link);
+      const actions = document.createElement("div");
+      actions.className = "url-actions";
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "small";
+      copyBtn.type = "button";
+      copyBtn.textContent = "コピー";
+      copyBtn.addEventListener("click", () => copyText(book.url, copyBtn));
+      const open = document.createElement("a");
+      open.href = book.url;
+      open.target = "_blank";
+      open.rel = "noopener";
+      open.textContent = "実サイトで開く";
+      actions.append(copyBtn, open);
+      booksEl.append(heading, position, urlbox, actions);
+
+      const previewHeading = document.createElement("h2");
+      previewHeading.textContent =
+        `プレビュー（${book.key === "center" ? "真ん中" : book.directionLabel}・冒頭231文字）`;
+      const preview = document.createElement("div");
+      preview.className = "preview";
+      renderPreview(preview, book.preview, book.span, book.wildcards);
+      previewsEl.append(previewHeading, preview);
+    }
+    $("fourCoords").textContent = `(${result.coords.join(", ")})`;
+    $("fourResult").style.display = "block";
+    $("fourProgress").textContent =
+      `構成しました（真ん中 bookId ${result.centerBookId}、右+1／左-1／上-130／下+130、` +
+      (result.withinFirstLine
+        ? "文字列は全部1行目（80文字）以内、前後に空白があり独立して見えます"
+        : `文字列は冒頭${result.totalLength}文字の範囲に位置をずらして配置、前後に空白があり独立して見えます`) +
+      "）" +
+      (base.random ? `\n基準位置はランダムに選びました（${base.scope}）。再実行すると場所が変わりえます。` : "") +
+      ((result.warnings || []).length ? "\n" + result.warnings.join("\n") : "");
+    $("fourResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  $("fourStart").addEventListener("click", () => {
+    const base = readBasePosition(fourBaseIds);
+    if (base.errors.length) {
+      $("fourProgress").textContent = base.errors.join("\n");
+      $("fourResult").style.display = "none";
+      return;
+    }
+    const result = LibraryFinder.constructFourDirections({
+      centerText: $("fourCenterText").value,
+      rightText: $("fourRightText").value,
+      leftText: $("fourLeftText").value,
+      aboveText: $("fourAboveText").value,
+      belowText: $("fourBelowText").value,
+      mainBookId: base.bookId,
+    });
+    if (result.errors.length) {
+      $("fourProgress").textContent = result.errors.join("\n");
+      $("fourResult").style.display = "none";
+      return;
+    }
+    renderFourResult(result, base);
+  });
+  $("fourCopyAll").addEventListener("click", (e) => {
+    const lines = fourResultBooks.map((book) =>
+      `${book.key === "center" ? "真ん中" : book.directionLabel}: ${book.url}`);
+    copyText(lines.join("\n"), e.currentTarget);
+  });
+
   /* ===== プリセットと入力欄ごとの検証表示 ===== */
   const PRESETS = {
     right: { main: "tonarinohonwohirake", neighbor: "https:example.com", direction: "1", placement: "independent" },
@@ -1833,6 +2164,11 @@ if (typeof document !== "undefined") {
     ["searchNeighborText", "searchNeighborTextError", "隣の本の文字列"],
     ["mainText", "mainTextError", "本の文字列"],
     ["neighborText", "neighborTextError", "隣の本の文字列"],
+    ["fourCenterText", "fourCenterTextError", "真ん中の本の文字列"],
+    ["fourRightText", "fourRightTextError", "右隣の文字列"],
+    ["fourLeftText", "fourLeftTextError", "左隣の文字列"],
+    ["fourAboveText", "fourAboveTextError", "上の本の文字列"],
+    ["fourBelowText", "fourBelowTextError", "下の本の文字列"],
   ];
   function validateTextField(id, errorId, label) {
     const el = $(id), errorEl = $(errorId);
