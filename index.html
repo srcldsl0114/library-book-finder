@@ -67,6 +67,9 @@
   .coords { font-family: ui-monospace, monospace; font-size: .82rem; word-break: break-all; }
   .pattern-card { border: 1px solid #8886; border-radius: 12px; padding: 4px 16px 14px; margin: 14px 0; }
   .pattern-card > h2 { margin-top: 14px; }
+  .guide-urlbox { border: 2px solid var(--accent); background: #4a6cf714; font-size: .95rem; font-weight: 700; }
+  .guide-copy { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .pattern-card details.answer { margin: 8px 0 14px; }
   h2 { font-size: 1.05rem; margin: 22px 0 6px; }
   @media (max-width: 560px) {
     body { padding: 16px 10px 48px; }
@@ -167,6 +170,7 @@
       <h2>4パターン</h2>
       <p class="hint" id="searchBatchNote"></p>
       <div class="url-actions">
+        <button class="small guide-copy" type="button" id="searchBatchCopyGuides">誘導URLだけ4つまとめてコピー</button>
         <button class="small" type="button" id="searchBatchCopyAll">4パターンまとめてコピー</button>
       </div>
       <div id="searchBatchPatterns"></div>
@@ -1180,21 +1184,23 @@ const LibraryFinder = (() => {
   }
 
   /* ===== 4パターン一括生成 =====
-     2冊目の本命の文字列を共通にし、1冊目の方向語と隣の方向を
-     right→右隣 / left→左隣 / above→上の本 / under→下の本 の4組で
-     一括生成して見比べられるようにする。各組は別々の座標の2冊組。
+     本命の文字列は全部同じで、場所が全く違う独立した4組を作る。
+     誘導 right の右隣 / left の左隣 / under の下 / above の上に本命。
+     貼るのは誘導のURLで、4組とも座標も基準位置も互いに重ならず、
+     近くもならないようにする（ランダムで重なったら選び直す）。
      配置は即構成のもの（independent / firstLine / position）だけを受け付け、
      探索が必要な first は期待試行回数を添えてエラーにする
      （UI側で推定を示して確認し、即構成配置に切り替えて生成する）。
      基準位置 baseMode: "random"（既定。パターンごとに、その方向で
-     隣り合える範囲から選び直す）/ "auto"（方向ごとに端に寄せる）/
-     "fixed"（mainBookId を4組共通の基準位置にする。端を超える組は
+     隣り合える範囲から選び直す）/ "auto"（方向ごとに端に寄せる。
+     重なる場合はずらす）/ "fixed"（mainBookId を4組共通の基準位置に
+     する。場所が同じになる旨を note で返す。端を超える組は
      その組だけエラーになる） */
   const PATTERN_DIRECTIONS = [
     { key: "right", word: "right", delta: 1, label: "右隣" },
     { key: "left", word: "left", delta: -1, label: "左隣" },
-    { key: "above", word: "above", delta: -ROW_SIZE, label: "上の本" },
     { key: "under", word: "under", delta: ROW_SIZE, label: "下の本" },
+    { key: "above", word: "above", delta: -ROW_SIZE, label: "上の本" },
   ];
 
   // 4パターン全部を「1文字目から」で探索した場合の期待試行回数の合計
@@ -1235,38 +1241,89 @@ const LibraryFinder = (() => {
       errors.push("配置の指定が不正です");
     if (errors.length) return { errors, patterns: [] };
 
-    const patterns = PATTERN_DIRECTIONS.map((spec) => {
-      let mainBookId = null; // auto: constructPair 側で方向ごとに端に寄せる
-      let random = false, scope = null;
-      if (baseMode === "random") {
-        const picked = randomBaseBookId(spec.delta, input.rng);
-        if (picked.errors.length)
-          return { ...spec, errors: picked.errors, result: null, random, scope };
-        mainBookId = picked.bookId;
-        random = true;
-        scope = picked.scope;
-      } else if (baseMode === "fixed") {
-        mainBookId = input.mainBookId;
-      }
-      const result = constructPair({
-        mainText: spec.word,
-        neighborText: input.neighborText,
-        delta: spec.delta,
-        mainBookId,
-        allowCross: !!input.allowCross,
-        allowLeadingSpace: !!input.allowLeadingSpace,
-        placement: input.placement,
-        neighborPos: input.neighborPos,
-      });
-      return {
-        ...spec,
-        errors: result.errors || [],
-        warnings: result.warnings || [],
-        result: result.errors && result.errors.length ? null : result,
-        random, scope,
-      };
+    // 4組の場所が互いに重ならず近くもならないようにする。
+    // 「近い」は、既に使った本（誘導・本命）のbookIdから1段分（130）以内。
+    // 座標（部屋）も重ならないことを確認する
+    const usedCoords = new Set();
+    const usedBookIds = [];
+    const isNearUsed = (mainBookId, delta) =>
+      [mainBookId, mainBookId + delta].some((id) =>
+        usedBookIds.some((used) => Math.abs(id - used) <= ROW_SIZE));
+    const build = (spec, mainBookId) => constructPair({
+      mainText: spec.word,
+      neighborText: input.neighborText,
+      delta: spec.delta,
+      mainBookId,
+      allowCross: !!input.allowCross,
+      allowLeadingSpace: !!input.allowLeadingSpace,
+      placement: input.placement,
+      neighborPos: input.neighborPos,
     });
-    return { errors: [], patterns, baseMode, placement: input.placement };
+    const isDistinct = (result) =>
+      result && !result.errors?.length &&
+      !usedCoords.has(result.coords.join(",")) &&
+      !isNearUsed(result.mainBookId, result.neighborBookId - result.mainBookId);
+
+    const patterns = [];
+    for (const spec of PATTERN_DIRECTIONS) {
+      let random = false, scope = null, result = null;
+      if (baseMode === "fixed") {
+        // 場所固定: 4組とも同じ基準位置になる（note で知らせる）
+        result = build(spec, input.mainBookId);
+      } else if (baseMode === "random") {
+        random = true;
+        // 重なったら選び直す。何度引いても重なる場合は候補を順に探す
+        for (let attempt = 0; attempt < 200 && !result; attempt++) {
+          const picked = randomBaseBookId(spec.delta, input.rng);
+          if (picked.errors.length) {
+            result = { errors: picked.errors };
+            break;
+          }
+          scope = picked.scope;
+          if (isNearUsed(picked.bookId, spec.delta)) continue;
+          const candidate = build(spec, picked.bookId);
+          if (candidate.errors?.length) { result = candidate; break; }
+          if (isDistinct(candidate)) result = candidate;
+        }
+        if (!result) {
+          for (const bookId of randomBaseCandidates(spec.delta).candidates) {
+            if (isNearUsed(bookId, spec.delta)) continue;
+            const candidate = build(spec, bookId);
+            if (isDistinct(candidate)) { result = candidate; break; }
+          }
+        }
+        if (!result)
+          result = { errors: ["他のパターンと重ならない場所が見つかりませんでした"] };
+      } else {
+        // auto: まず端に寄せ、他の組と重なる・近い場合はずらす
+        result = build(spec, null);
+        if (result && !result.errors?.length && !isDistinct(result)) {
+          let shifted = null;
+          for (const bookId of randomBaseCandidates(spec.delta).candidates) {
+            if (isNearUsed(bookId, spec.delta)) continue;
+            const candidate = build(spec, bookId);
+            if (isDistinct(candidate)) { shifted = candidate; break; }
+          }
+          if (shifted) result = shifted;
+        }
+      }
+      const ok = result && !result.errors?.length ? result : null;
+      if (ok) {
+        usedCoords.add(ok.coords.join(","));
+        usedBookIds.push(ok.mainBookId, ok.neighborBookId);
+      }
+      patterns.push({
+        ...spec,
+        errors: result?.errors || [],
+        warnings: result?.warnings || [],
+        result: ok,
+        random, scope,
+      });
+    }
+    const note = baseMode === "fixed"
+      ? "場所固定のため、4組とも同じ基準位置です。"
+      : "";
+    return { errors: [], patterns, baseMode, placement: input.placement, note };
   }
 
   /* ===== 4方向同時モード =====
@@ -2164,14 +2221,16 @@ if (typeof document !== "undefined") {
           position: neighborPositionText(result.neighbor) +
             `（${result.neighborPos}文字目から）` },
       ];
-      for (const { title, book, position } of books) {
+      // 誘導URLを目立たせ、本命は答えとして折りたたんで分ける
+      const makeBookBlock = ({ title, book, position }, isGuide) => {
+        const block = document.createElement("div");
         const sub = document.createElement("h2");
         sub.textContent = title;
         const pos = document.createElement("p");
         pos.className = "hint";
         pos.textContent = position;
         const urlbox = document.createElement("div");
-        urlbox.className = "urlbox";
+        urlbox.className = isGuide ? "urlbox guide-urlbox" : "urlbox";
         const link = document.createElement("a");
         link.href = book.url;
         link.target = "_blank";
@@ -2181,9 +2240,9 @@ if (typeof document !== "undefined") {
         const actions = document.createElement("div");
         actions.className = "url-actions";
         const copyBtn = document.createElement("button");
-        copyBtn.className = "small";
+        copyBtn.className = isGuide ? "small guide-copy" : "small";
         copyBtn.type = "button";
-        copyBtn.textContent = "コピー";
+        copyBtn.textContent = isGuide ? "誘導URLをコピー" : "本命URLをコピー";
         copyBtn.addEventListener("click", () => copyText(book.url, copyBtn));
         const open = document.createElement("a");
         open.href = book.url;
@@ -2191,8 +2250,16 @@ if (typeof document !== "undefined") {
         open.rel = "noopener";
         open.textContent = "実サイトで開く";
         actions.append(copyBtn, open);
-        card.append(sub, pos, urlbox, actions);
-      }
+        block.append(sub, pos, urlbox, actions);
+        return block;
+      };
+      card.append(makeBookBlock(books[0], true));
+      const answer = document.createElement("details");
+      answer.className = "answer";
+      const answerSummary = document.createElement("summary");
+      answerSummary.textContent = "2冊目（本命・答え）";
+      answer.append(answerSummary, makeBookBlock(books[1], false));
+      card.append(answer);
       const pairCopy = document.createElement("button");
       pairCopy.className = "small";
       pairCopy.type = "button";
@@ -2283,7 +2350,12 @@ if (typeof document !== "undefined") {
     }
     const okCount = batch.patterns.filter((p) => p.result).length;
     $("searchProgress").textContent = `できました（${okCount}／4）` + (placementNote ? "\n" + placementNote : "");
-    renderBatchResult(batch, baseNote);
+    renderBatchResult(batch, batch.note || baseNote);
+  });
+  $("searchBatchCopyGuides").addEventListener("click", (e) => {
+    const urls = batchPatterns.filter((p) => p.result)
+      .map((p) => p.result.main.url);
+    copyText(urls.join("\n"), e.currentTarget);
   });
   $("searchBatchCopyAll").addEventListener("click", (e) => {
     const blocks = batchPatterns.filter((p) => p.result).map((p) =>
