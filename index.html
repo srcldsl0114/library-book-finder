@@ -94,22 +94,22 @@
     <legend>2冊並んだ本を作る</legend>
     <p class="hint" style="margin-top:2px">まずは例からどうぞ。押すと入力欄に入ります（作るボタンはまだ押しません）。</p>
     <div class="presets">
-      <button type="button" data-preset="right">右隣の本を開け＋https</button>
-      <button type="button" data-preset="up">上の本を開け</button>
-      <button type="button" data-preset="down">下の本を開け</button>
-      <button type="button" data-preset="left">左隣の本を開け</button>
+      <button type="button" data-preset="right">right＋https</button>
+      <button type="button" data-preset="above">above＋https</button>
+      <button type="button" data-preset="under">under＋https</button>
+      <button type="button" data-preset="left">left＋https</button>
       <button type="button" data-preset="first">両方1文字目から（探索）</button>
       <button type="button" data-preset="wild">https:*****.com</button>
     </div>
 
     <label>1冊目の文字列
-      <input type="text" id="searchMainText" value="tonarinohonwohirake" autocomplete="off" spellcheck="false">
+      <input type="text" id="searchMainText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけ。大文字・数字・/・日本語は使えません。</p>
     <p class="field-error" id="searchMainTextError" role="alert"></p>
 
     <label>隣の本の文字列
-      <input type="text" id="searchNeighborText" value="https:example.com" autocomplete="off" spellcheck="false">
+      <input type="text" id="searchNeighborText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">URLなら https:example.com の形で。* を入れるとその位置は自由になります（例: https:*****.com）。</p>
     <p class="field-error" id="searchNeighborTextError" role="alert"></p>
@@ -224,6 +224,10 @@
     各文字列は前後に空白を置いて独立して見える形にし、位置をずらして重ならないように置くので、探索なしで即構成します。
     合計が1行目（80文字）に収まれば1行目以内に、収まらなければ冒頭231文字の範囲に置きます。</p>
 
+    <div class="presets">
+      <button type="button" id="fourPreset">例を入れる（隣4冊に https:example.com）</button>
+    </div>
+
     <label>真ん中の本の文字列（空でもOK）
       <input type="text" id="fourCenterText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
     </label>
@@ -231,19 +235,19 @@
     <p class="field-error" id="fourCenterTextError" role="alert"></p>
 
     <label>右隣の文字列
-      <input type="text" id="fourRightText" value="https:example.com" autocomplete="off" spellcheck="false">
+      <input type="text" id="fourRightText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourRightTextError" role="alert"></p>
     <label>左隣の文字列
-      <input type="text" id="fourLeftText" value="https:example.com" autocomplete="off" spellcheck="false">
+      <input type="text" id="fourLeftText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourLeftTextError" role="alert"></p>
     <label>上の本の文字列
-      <input type="text" id="fourAboveText" value="https:example.com" autocomplete="off" spellcheck="false">
+      <input type="text" id="fourAboveText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourAboveTextError" role="alert"></p>
     <label>下の本の文字列
-      <input type="text" id="fourBelowText" value="https:example.com" autocomplete="off" spellcheck="false">
+      <input type="text" id="fourBelowText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">URLなら https:example.com の形で。* を入れるとその位置は自由になります（例: https:*****.com）。
     隣の文字列も空にできます（その本には条件を付けません）。</p>
@@ -308,7 +312,7 @@
     <fieldset>
       <legend>本の条件</legend>
       <label>欲しい文字列
-        <input type="text" id="mainText" value="tonarinohonwohirake" autocomplete="off" spellcheck="false">
+        <input type="text" id="mainText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
       </label>
       <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけです。</p>
       <p class="field-error" id="mainTextError" role="alert"></p>
@@ -345,7 +349,7 @@
       <legend><label class="check" style="display:inline; font-size:1rem; margin:0;">
         <input type="checkbox" id="useNeighbor" checked> 隣の本の条件（同じ座標の隣の本）</label></legend>
       <label>欲しい文字列
-        <input type="text" id="neighborText" value="https:example.com" autocomplete="off" spellcheck="false">
+        <input type="text" id="neighborText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
       </label>
       <p class="field-hint">URLなら https:example.com の形で。* はどの文字でもいい、という意味です。</p>
       <p class="field-error" id="neighborTextError" role="alert"></p>
@@ -370,6 +374,10 @@
       文字列の直後には区切りの空白を自動で1つ入れます（231文字に収まる場合）。</p>
     </fieldset>
 
+    <div class="presets">
+      <button type="button" id="composeProofPreset">実証例を入れる（tonarinohonwohirake＋隣の60文字目に https:example.com）</button>
+    </div>
+    <p class="hint">文字列を入れてから「本のURLを作る」を押してください。隣の条件が要らない場合は、上のチェックを外してください。</p>
     <button id="generate" type="button" class="primary">本のURLを作る</button>
     <div id="error" role="alert"></div>
 
@@ -1499,6 +1507,21 @@ if (typeof document !== "undefined") {
   }
 
   function generate() {
+    const missing = [];
+    if (!$("mainText").value) missing.push("本の「欲しい文字列」");
+    if ($("useNeighbor").checked && !$("neighborText").value)
+      missing.push("隣の本の「欲しい文字列」");
+    if (missing.length) {
+      const errorEl = $("error");
+      errorEl.textContent = missing.join("と") + "を入れてください。" +
+        "例: 本に right、隣の本に https:example.com。" +
+        "隣の条件が要らない場合は「隣の本の条件」のチェックを外してください。" +
+        "実証例は「実証例を入れる」ボタンから入れられます。";
+      errorEl.style.display = "block";
+      $("result").style.display = "none";
+      ($("mainText").value ? $("neighborText") : $("mainText")).focus();
+      return;
+    }
     const base = readBasePosition(composeBaseIds);
     const result = base.errors.length
       ? { errors: base.errors }
@@ -1673,6 +1696,12 @@ if (typeof document !== "undefined") {
     const placement = $("searchPlacement").value;
     $("searchNeighborPos").disabled = placement !== "position";
     $("searchStart").textContent = placement === "first" ? "探索して2冊のURLを作る" : "2冊のURLを作る";
+    if (!$("searchMainText").value || !$("searchNeighborText").value) {
+      $("searchExpect").innerHTML =
+        '<span class="badge search">入力待ち</span><strong>文字列を入れてください</strong>' +
+        '<span class="detail">1冊目と隣の本の両方に文字列が必要です。例: 1冊目 right、隣 https:example.com。上のプリセットからも入れられます。</span>';
+      return;
+    }
     if (placement !== "first") {
       const detail = placement === "independent"
         ? "隣の文字列の直前と直後に空白を置き、1行目（80文字）以内で独立して見える形で即構成します。"
@@ -1970,6 +1999,17 @@ if (typeof document !== "undefined") {
   }
 
   $("searchStart").addEventListener("click", async () => {
+    const missing = [];
+    if (!$("searchMainText").value) missing.push("「1冊目の文字列」");
+    if (!$("searchNeighborText").value) missing.push("「隣の本の文字列」");
+    if (missing.length) {
+      $("searchResult").style.display = "none";
+      $("searchProgress").textContent = missing.join("と") + "を入れてください。" +
+        "例: 1冊目に right、隣の本に https:example.com。" +
+        "上のプリセット（right＋https など）を押すと例が入ります。";
+      ($("searchMainText").value ? $("searchNeighborText") : $("searchMainText")).focus();
+      return;
+    }
     const base = readBasePosition(searchBaseIds);
     if (base.errors.length) {
       $("searchProgress").textContent = base.errors.join("\n");
@@ -2105,6 +2145,16 @@ if (typeof document !== "undefined") {
     $("fourResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   $("fourStart").addEventListener("click", () => {
+    const fourTexts = ["fourCenterText", "fourRightText", "fourLeftText", "fourAboveText", "fourBelowText"];
+    if (fourTexts.every((id) => !$(id).value)) {
+      $("fourResult").style.display = "none";
+      $("fourProgress").textContent =
+        "文字列を1つ以上入れてください。真ん中は空でも大丈夫です。" +
+        "例: 右隣・左隣・上の本・下の本に https:example.com。" +
+        "「例を入れる」ボタンを押すと隣4冊に例が入ります。";
+      $("fourRightText").focus();
+      return;
+    }
     const base = readBasePosition(fourBaseIds);
     if (base.errors.length) {
       $("fourProgress").textContent = base.errors.join("\n");
@@ -2134,12 +2184,12 @@ if (typeof document !== "undefined") {
 
   /* ===== プリセットと入力欄ごとの検証表示 ===== */
   const PRESETS = {
-    right: { main: "tonarinohonwohirake", neighbor: "https:example.com", direction: "1", placement: "independent" },
-    up: { main: "uenohonwohirake", neighbor: "https:example.com", direction: "-130", placement: "independent" },
-    down: { main: "shitanohonwohirake", neighbor: "https:example.com", direction: "130", placement: "independent" },
-    left: { main: "hidarinohonwohirake", neighbor: "https:example.com", direction: "-1", placement: "independent" },
-    first: { main: "tonarinohonwohirake", neighbor: "https:", direction: "1", placement: "first" },
-    wild: { main: "tonarinohonwohirake", neighbor: "https:*****.com", direction: "1", placement: "independent" },
+    right: { main: "right", neighbor: "https:example.com", direction: "1", placement: "independent" },
+    above: { main: "above", neighbor: "https:example.com", direction: "-130", placement: "independent" },
+    under: { main: "under", neighbor: "https:example.com", direction: "130", placement: "independent" },
+    left: { main: "left", neighbor: "https:example.com", direction: "-1", placement: "independent" },
+    first: { main: "right", neighbor: "https:", direction: "1", placement: "first" },
+    wild: { main: "right", neighbor: "https:*****.com", direction: "1", placement: "independent" },
   };
   document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2157,6 +2207,32 @@ if (typeof document !== "undefined") {
         "例を入力しました。内容を確認して「" + $("searchStart").textContent + "」を押してください。";
       $("searchMainText").focus();
     });
+  });
+
+  $("fourPreset").addEventListener("click", () => {
+    for (const id of ["fourRightText", "fourLeftText", "fourAboveText", "fourBelowText"])
+      $(id).value = "https:example.com";
+    validateTextFields();
+    $("fourProgress").textContent =
+      "例を入力しました（真ん中は空のままです）。内容を確認して「5冊のURLを作る」を押してください。";
+    $("fourCenterText").focus();
+  });
+
+  $("composeProofPreset").addEventListener("click", () => {
+    $("mainText").value = "tonarinohonwohirake";
+    $("mainPos").value = "0";
+    $("mainPage").value = "1";
+    $("baseMethod").value = "bookId";
+    $("bookId").value = "0";
+    $("useNeighbor").checked = true;
+    $("neighborText").value = "https:example.com";
+    $("composeDirection").value = "1";
+    $("neighborPos").value = "60";
+    $("neighborPage").value = "1";
+    $("allowCross").checked = false;
+    syncBaseControls(composeBaseIds);
+    validateTextFields();
+    generate();
   });
 
   const TEXT_FIELDS = [
@@ -2195,7 +2271,8 @@ if (typeof document !== "undefined") {
   for (const [id, errorId, label] of TEXT_FIELDS)
     $(id).addEventListener("input", () => validateTextField(id, errorId, label));
 
-  generate(); // 初期値で即生成（構成モードの実証例）
+  // 文字列欄は空で始めるため、初期生成はしない。
+  // 実証例は構成モードの「実証例を入れる」プリセットから再現できる
 }
 </script>
 </body>
