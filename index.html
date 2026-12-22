@@ -64,6 +64,7 @@
     <div class="row">
       <label>基準位置（1冊目の場所）の指定方法<br>
         <select id="baseMethod">
+          <option value="random">ランダム（隣り合える範囲でどこでも）</option>
           <option value="bookId" selected>bookId直接指定</option>
           <option value="shelf">棚・段・冊目で指定</option>
         </select>
@@ -136,7 +137,8 @@
     <div class="row">
       <label>基準位置（1冊目の場所）<br>
         <select id="searchBaseMethod">
-          <option value="auto" selected>自動（従来通り端に寄せる）</option>
+          <option value="random" selected>ランダム（隣り合える範囲でどこでも）</option>
+          <option value="auto">自動（従来通り端に寄せる）</option>
           <option value="bookId">bookId直接指定</option>
           <option value="shelf">棚・段・冊目で指定</option>
         </select>
@@ -162,7 +164,9 @@
     <p class="hint">方向は実サイト調査で判明しています。1段は130冊で、右隣は+1、左隣は-1、
     下の本（1段下・同じ冊目）は+130、上の本は-130です（A棚1段1冊目=bookId 0、2段1冊目=130、B棚1段1冊目=1305）。
     基準位置は左端に固定する必要はなく、位置関係さえ合っていればどこでも指定できます。
-    基準位置を「自動」にすると、両冊が範囲内に入るよう1冊目のbookIdを端に寄せます（従来通り）。
+    基準位置の既定値は「ランダム」で、方向に応じて段・棚の端を超えない範囲から実行のたびに選びます
+    （位置表示が正確なA棚の判明範囲内から選ぶため、再実行すると場所が変わりえます）。
+    「自動」にすると、両冊が範囲内に入るよう1冊目のbookIdを端に寄せます（従来通り）。
     棚・段・冊目からbookIdへの変換は、A棚全体とB棚1段1冊目までが判明範囲で、B棚2冊目以降（C棚以降を含む）は
     「各棚1305冊」と仮定した推定です。正確な場所を指定したい場合はbookId直接指定が確実です。
     段や棚の端を超える方向指定は通常エラーになり、ずらす提案を出します（「段・棚をまたいでもよい」で許可できます）。
@@ -385,6 +389,41 @@ const LibraryFinder = (() => {
       warnings.push(`位置関係は推定変換で確認しています${crossNote}`);
     }
     return { errors, warnings, main, neighbor, neighborBookId };
+  }
+
+  /* ランダムな基準位置の候補。
+     位置表示と隣接関係が正確に分かるA棚（判明範囲）の中で、方向に応じて
+     段・棚の端を超えない位置だけを候補にする。B棚以降は棚構成が推定で、
+     実際の段の端や位置表示がずれる可能性があるため、通常は選ばない。
+     bookId差分の直接指定でA棚内に収まる組が無い場合だけ、部屋全体で
+     両冊が範囲内に入る位置を候補にする（位置表示は推定になる） */
+  function randomBaseCandidates(delta) {
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) >= BOOKS_PER_ROOM)
+      return { candidates: [], scope: null };
+    const candidates = [];
+    for (let bookId = 0; bookId < SHELF_SIZE; bookId++) {
+      const neighborBookId = bookId + delta;
+      if (neighborBookId < 0 || neighborBookId >= SHELF_SIZE) continue;
+      if (validatePairPosition(bookId, delta, false).errors.length === 0)
+        candidates.push(bookId);
+    }
+    if (candidates.length)
+      return { candidates, scope: "A棚（判明範囲）" };
+    const low = Math.max(0, -delta);
+    const high = Math.min(BOOKS_PER_ROOM - 1, BOOKS_PER_ROOM - 1 - delta);
+    for (let bookId = low; bookId <= high; bookId++) candidates.push(bookId);
+    return { candidates, scope: "部屋全体（位置表示は推定）" };
+  }
+
+  // 候補から1つ選ぶ。rngはテスト用に差し替え可能（0以上1未満を返す関数）
+  function randomBaseBookId(delta, rng) {
+    const { candidates, scope } = randomBaseCandidates(delta);
+    if (!candidates.length)
+      return { errors: ["ランダムに選べる基準位置がありません。方向（bookId差分）を確認してください"] };
+    let r = typeof rng === "function" ? rng() : Math.random();
+    if (!Number.isFinite(r)) r = 0;
+    const index = Math.min(candidates.length - 1, Math.max(0, Math.floor(r * candidates.length)));
+    return { errors: [], bookId: candidates[index], scope, candidateCount: candidates.length };
   }
 
   const WILDCARD = "*"; // どの文字でもいい、という条件記号（本文の文字ではない）
@@ -898,7 +937,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_SIZE, SHELF_LETTERS, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition };
+  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_SIZE, SHELF_LETTERS, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -928,10 +967,18 @@ if (typeof document !== "undefined") {
     el.append(document.createTextNode(text.slice(e)));
   }
 
-  // 基準位置の入力を読み取る。method: auto（探索のみ）/ bookId / shelf
+  // 基準位置の入力を読み取る。method: random / auto（探索のみ）/ bookId / shelf
+  // ランダムは実行のたびに選び直す（方向は構成モードが右隣+1固定、
+  // 探索モードは方向選択に従う）
   function readBasePosition(ids) {
     const method = $(ids.method).value;
     if (method === "auto") return { bookId: null, errors: [] };
+    if (method === "random") {
+      const delta = ids.method === "searchBaseMethod" ? searchDelta() : 1;
+      const picked = LibraryFinder.randomBaseBookId(delta);
+      if (picked.errors.length) return { bookId: null, errors: picked.errors };
+      return { bookId: picked.bookId, errors: [], random: true, scope: picked.scope };
+    }
     if (method === "bookId") {
       const bookId = num(ids.bookId);
       if (!Number.isInteger(bookId) || bookId < 0 || bookId >= LibraryFinder.BOOKS_PER_ROOM)
@@ -948,6 +995,10 @@ if (typeof document !== "undefined") {
     const method = $(ids.method).value;
     if (method === "auto")
       return "基準位置は自動で端に寄せます。場所を指定したい場合はbookId直接指定か棚・段・冊目を選んでください。";
+    if (method === "random")
+      return "基準位置は実行のたびに、隣り合える範囲（段・棚の端を超えない位置）からランダムに選びます。" +
+        "位置表示が正確なA棚の判明範囲内から選ぶので、再実行すると場所が変わりえます。" +
+        "（bookId差分の直接指定でA棚に収まらない場合だけ部屋全体から選び、位置表示は推定になります）";
     const base = readBasePosition(ids);
     if (base.errors.length) return base.errors.join(" ");
     const position = LibraryFinder.bookIdToPosition(base.bookId);
@@ -1007,8 +1058,11 @@ if (typeof document !== "undefined") {
       resultEl.style.display = "none";
       return;
     }
-    errorEl.style.display = result.warnings && result.warnings.length ? "block" : "none";
-    errorEl.textContent = (result.warnings || []).join("\n");
+    const notes = [...(result.warnings || [])];
+    if (base.random)
+      notes.unshift(`基準位置はランダムに選びました（${base.scope}）。もう一度生成すると場所が変わりえます。`);
+    errorEl.style.display = notes.length ? "block" : "none";
+    errorEl.textContent = notes.join("\n");
     resultEl.style.display = "block";
     $("mainPosition").textContent = positionText(result.main);
     $("mainUrl").textContent = result.main.url;
@@ -1041,6 +1095,7 @@ if (typeof document !== "undefined") {
   let fallbackChannel = null, lastProgressAt = 0;
   let searchRunId = 0, searchLabel = "探索中";
   let searchExpectedTrials = 0;      // 実行中の期待試行回数（残り推定用）
+  let searchBaseWasRandom = false;   // 基準位置をランダムに選んだか（結果表示用）
   let calibratedRate = null;         // ベンチマークで測った実機速度（回/秒）
   let benchmarkPromise = null;
   let gpuAvailable = null;           // null=未確認, true/false
@@ -1181,7 +1236,9 @@ if (typeof document !== "undefined") {
   $("searchPlacement").addEventListener("change", updateSearchExpect);
   $("searchDirection").addEventListener("change", () => {
     $("searchDelta").disabled = $("searchDirection").value !== "custom";
+    syncBaseControls(searchBaseIds);
   });
+  $("searchDelta").addEventListener("input", () => syncBaseControls(searchBaseIds));
   updateSearchExpect();
   // ページ表示を邪魔しないよう少し遅らせて実機速度とGPU可否を測る
   setTimeout(() => { calibrateBenchmark(); detectGpu(); }, 300);
@@ -1247,7 +1304,8 @@ if (typeof document !== "undefined") {
     const result = LibraryFinder.solveSearch(searchState);
     showPairResult(result,
       `見つかりました（${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
-      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`);
+      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）` +
+      (searchBaseWasRandom ? "\n基準位置はランダムに選びました。再実行すると場所が変わりえます。" : ""));
   }
 
   // Workerが使えない環境向け: メインスレッドで細切れに実行する。
@@ -1444,9 +1502,11 @@ if (typeof document !== "undefined") {
       }
       showPairResult(result,
         `構成しました（隣の文字列は${result.neighborPos}文字目から、` +
-        `bookId ${result.mainBookId} と ${result.neighborBookId}）`);
+        `bookId ${result.mainBookId} と ${result.neighborBookId}）` +
+        (base.random ? `\n基準位置はランダムに選びました（${base.scope}）。再実行すると場所が変わりえます。` : ""));
       return;
     }
+    searchBaseWasRandom = !!base.random;
     searchState = LibraryFinder.createSearch(input);
     if (searchState.errors.length) {
       $("searchProgress").textContent = searchState.errors.join("\n");
