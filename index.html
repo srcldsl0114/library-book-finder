@@ -223,23 +223,11 @@
     </label>
     <p class="field-error" id="fourCenterTextError" role="alert"></p>
 
-    <label>右隣（本命）
-      <input type="text" id="fourRightText" value="" placeholder="https:example.com" autocomplete="off" spellcheck="false">
-    </label>
-    <p class="field-error" id="fourRightTextError" role="alert"></p>
-    <label>左隣（本命）
-      <input type="text" id="fourLeftText" value="" placeholder="https:example.com" autocomplete="off" spellcheck="false">
-    </label>
-    <p class="field-error" id="fourLeftTextError" role="alert"></p>
-    <label>上（本命）
-      <input type="text" id="fourAboveText" value="" placeholder="https:example.com" autocomplete="off" spellcheck="false">
-    </label>
-    <p class="field-error" id="fourAboveTextError" role="alert"></p>
-    <label>下（本命）
-      <input type="text" id="fourBelowText" value="" placeholder="https:example.com" autocomplete="off" spellcheck="false">
+    <label>本命（右・左・上・下共通）
+      <input type="text" id="fourNeighborText" value="" placeholder="https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">使える文字: a–z . , : 空白 *（自由）</p>
-    <p class="field-error" id="fourBelowTextError" role="alert"></p>
+    <p class="field-error" id="fourNeighborTextError" role="alert"></p>
 
     <details>
       <summary>詳細設定</summary>
@@ -1290,10 +1278,10 @@ const LibraryFinder = (() => {
      合計が1行目（80文字）に収まればその範囲に、収まらなければ
      冒頭231文字の範囲に割り当てる。真ん中の文字列は空でもよい */
   const FOUR_DIRECTIONS = [
-    { key: "right", delta: 1, label: "右隣" },
-    { key: "left", delta: -1, label: "左隣" },
-    { key: "above", delta: -ROW_SIZE, label: "上の本" },
-    { key: "below", delta: ROW_SIZE, label: "下の本" },
+    { key: "right", delta: 1, label: "右隣（本命）" },
+    { key: "left", delta: -1, label: "左隣（本命）" },
+    { key: "above", delta: -ROW_SIZE, label: "上の本（本命）" },
+    { key: "below", delta: ROW_SIZE, label: "下の本（本命）" },
   ];
 
   // 4方向全部が段・棚の端を超えない真ん中の位置の候補（部屋全体）
@@ -1321,15 +1309,23 @@ const LibraryFinder = (() => {
     return { errors: [], bookId: candidates[index], scope, candidateCount: candidates.length };
   }
 
-  // input: {centerText（空可）, rightText, leftText, aboveText, belowText,
+  // input: {centerText（空可）, neighborText（右・左・上・下共通の本命）,
   //         mainBookId（真ん中のbookId。null/未指定ならランダム）, rng（テスト用）}
+  // 旧形式の rightText / leftText / aboveText / belowText も受け付ける
   function constructFourDirections(input) {
+    const hasCommonNeighborText = input.neighborText !== undefined;
     const specs = [
       { key: "center", delta: 0, label: "真ん中", text: input.centerText || "" },
-      ...FOUR_DIRECTIONS.map((d) => ({ ...d, text: input[d.key + "Text"] || "" })),
+      ...FOUR_DIRECTIONS.map((d) => ({
+        ...d,
+        text: hasCommonNeighborText ? (input.neighborText || "") : (input[d.key + "Text"] || ""),
+      })),
     ];
     const errors = [], warnings = [];
-    for (const spec of specs) {
+    const validationSpecs = hasCommonNeighborText
+      ? [specs[0], { label: "本命（右・左・上・下共通）", text: input.neighborText || "" }]
+      : specs;
+    for (const spec of validationSpecs) {
       const bad = invalidChars(spec.text);
       if (bad.length)
         errors.push(`${spec.label}の文字列: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}` +
@@ -2309,7 +2305,7 @@ if (typeof document !== "undefined") {
       heading.textContent = book.key === "center" ? "真ん中" : `${book.directionLabel}（本命）`;
       const position = document.createElement("p");
       position.className = "hint";
-      position.textContent = (book.key === "center" ? "" : `${book.directionLabel}：`) +
+      position.textContent = (book.key === "center" ? "" : `${book.directionLabel}（本命）：`) +
         positionText(book) +
         (book.text
           ? `（${book.textPos}文字目から）`
@@ -2339,7 +2335,7 @@ if (typeof document !== "undefined") {
 
       const previewHeading = document.createElement("h2");
       previewHeading.textContent =
-        `プレビュー（${book.key === "center" ? "真ん中" : book.directionLabel}）`;
+        `プレビュー（${book.key === "center" ? "真ん中" : `${book.directionLabel}（本命）`}）`;
       const preview = document.createElement("div");
       preview.className = "preview";
       renderPreview(preview, book.preview, book.span, book.wildcards);
@@ -2352,11 +2348,11 @@ if (typeof document !== "undefined") {
     $("fourResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   $("fourStart").addEventListener("click", () => {
-    const fourTexts = ["fourCenterText", "fourRightText", "fourLeftText", "fourAboveText", "fourBelowText"];
+    const fourTexts = ["fourCenterText", "fourNeighborText"];
     if (fourTexts.every((id) => !$(id).value)) {
       $("fourResult").style.display = "none";
-      $("fourProgress").textContent = "文字列を1つ以上入れてください。";
-      $("fourRightText").focus();
+      $("fourProgress").textContent = "本命の文字列を入れてください（真ん中は空でもOK）。";
+      $("fourNeighborText").focus();
       return;
     }
     const base = readBasePosition(fourBaseIds);
@@ -2367,10 +2363,7 @@ if (typeof document !== "undefined") {
     }
     const result = LibraryFinder.constructFourDirections({
       centerText: $("fourCenterText").value,
-      rightText: $("fourRightText").value,
-      leftText: $("fourLeftText").value,
-      aboveText: $("fourAboveText").value,
-      belowText: $("fourBelowText").value,
+      neighborText: $("fourNeighborText").value,
       mainBookId: base.bookId,
     });
     if (result.errors.length) {
@@ -2382,7 +2375,7 @@ if (typeof document !== "undefined") {
   });
   $("fourCopyAll").addEventListener("click", (e) => {
     const lines = fourResultBooks.map((book) =>
-      `${book.key === "center" ? "真ん中" : book.directionLabel}: ${book.url}`);
+      `${book.key === "center" ? "真ん中" : `${book.directionLabel}（本命）`}: ${book.url}`);
     copyText(lines.join("\n"), e.currentTarget);
   });
 
@@ -2413,8 +2406,7 @@ if (typeof document !== "undefined") {
   });
 
   $("fourPreset").addEventListener("click", () => {
-    for (const id of ["fourRightText", "fourLeftText", "fourAboveText", "fourBelowText"])
-      $(id).value = "https:example.com";
+    $("fourNeighborText").value = "https:example.com";
     validateTextFields();
     $("fourProgress").textContent = "例を入れました。";
     $("fourCenterText").focus();
@@ -2444,10 +2436,7 @@ if (typeof document !== "undefined") {
     ["mainText", "mainTextError", "文字列"],
     ["neighborText", "neighborTextError", "2冊目（本命）"],
     ["fourCenterText", "fourCenterTextError", "真ん中"],
-    ["fourRightText", "fourRightTextError", "右隣"],
-    ["fourLeftText", "fourLeftTextError", "左隣"],
-    ["fourAboveText", "fourAboveTextError", "上"],
-    ["fourBelowText", "fourBelowTextError", "下"],
+    ["fourNeighborText", "fourNeighborTextError", "本命（右・左・上・下共通）"],
   ];
   function validateTextField(id, errorId, label) {
     const el = $(id), errorEl = $(errorId);
