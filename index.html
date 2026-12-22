@@ -80,6 +80,16 @@
       <input type="text" id="searchNeighborText" value="https:" autocomplete="off" spellcheck="false">
     </label>
     <div class="row">
+      <label>隣の文字列の配置<br>
+        <select id="searchPlacement">
+          <option value="first" selected>1文字目から（探索）</option>
+          <option value="firstLine">1行目以内（即構成）</option>
+          <option value="position">位置指定（即構成）</option>
+        </select>
+      </label>
+      <label>隣の開始位置（位置指定時）<br>
+        <input type="number" id="searchNeighborPos" value="60" min="0" max="230" disabled>
+      </label>
       <label>隣の方向<br>
         <select id="searchDirection">
           <option value="1" selected>右隣（bookId+1）</option>
@@ -93,8 +103,9 @@
     </div>
     <p class="hint">右隣（+1）は実サイトで「1冊目／2冊目」の隣同士を確認済み。左隣（-1）はその逆向きです。
     上・下の本がbookId差分いくつかは未解明のため、差分が分かったら直接指定で使ってください。
-    文字列は入力した通りに1文字目から一致させます（区切り空白は自動で足しません）。
-    重なる文字数が多いほど探索は難しくなります。</p>
+    「1文字目から」は両冊とも1文字目から一致させるため探索が必要です（重なる文字数が多いほど難しくなります）。
+    「1行目以内」は隣の文字列が1行目（80文字）に収まる重ならない位置を自動で選んで即構成します。
+    「位置指定」は隣の開始位置を指定して即構成します（1冊目と重なる位置は通常衝突します）。</p>
     <p class="hint" id="searchExpect"></p>
     <div class="row">
       <button id="searchStart" type="button">探索する</button>
@@ -408,57 +419,213 @@ const LibraryFinder = (() => {
     };
   }
 
+  /* 数学的削減: 2冊のシードハッシュは baseMain+lowHash と
+     baseNeighbor+lowHash で、差はlowDigitsによらない定数。
+     条件は32ビット値 lowHash だけに依存するので、12桁のオドメータではなく
+     lowHash自体を0から順に列挙する（Node実測で約1.4倍速い）。
+     見つけた lowHash からは、X + k*2^32 の31進表記に桁30が現れない k を
+     探すことで lowDigits に戻せる（桁が全て29以下ならそのまま桁列になる。
+     ランダムなXでは平均k≒0.2で見つかる。万一見つからなければ候補を捨てる） */
+  function digitsFromLowHash(X) {
+    for (let k = 0; k < 1000000; k++) {
+      let rest = BigInt(X >>> 0) + BigInt(k) * 4294967296n;
+      const digits = new Array(12).fill(0);
+      let ok = true;
+      for (let j = 0; j < 12; j++) {
+        const d = Number(rest % 31n);
+        if (d === 30) { ok = false; break; }
+        digits[11 - j] = d;
+        rest /= 31n;
+      }
+      if (ok && rest === 0n) return digits;
+    }
+    return null;
+  }
+
+  // 候補 lowHash が重なり条件を満たすか（GPU結果のCPU検証にも使う）
+  function checkLowHash(state, X) {
+    const K = 30 / 4294967296;
+    let sMain = (state.baseMain + X) ^ 13171;
+    let sNeigh = (state.baseNeighbor + X) ^ 13171;
+    for (let i = 0; i < state.overlap; i++) {
+      sMain = (sMain + 1831565813) | 0;
+      sNeigh = (sNeigh + 1831565813) | 0;
+      const a = (mix32(sMain) * K) | 0;
+      const b = (mix32(sNeigh) * K) | 0;
+      if (((b - a + 30) % 30) !== state.wantDiff[i]) return false;
+    }
+    return true;
+  }
+
   // 最大 maxTrials 回まで進める。見つかれば state.found に lowDigits が入る
   function searchStep(state, maxTrials) {
-    const pageXor = Math.imul(1, 13171);
-    let n = 0;
-    while (n < maxTrials && !state.done) {
+    if (state.done) return state;
+    const want = state.wantDiff, overlap = state.overlap;
+    const baseMain = state.baseMain, baseNeigh = state.baseNeighbor;
+    const K = 30 / 4294967296;
+    let X = state.lowHash | 0, n = 0;
+    while (n < maxTrials) {
       n++; state.trials++;
-      let sMain = (state.baseMain + state.lowHash) ^ pageXor;
-      let sNeigh = (state.baseNeighbor + state.lowHash) ^ pageXor;
+      let sMain = (baseMain + X) ^ 13171;
+      let sNeigh = (baseNeigh + X) ^ 13171;
       let ok = true;
-      for (let i = 0; i < state.overlap; i++) {
+      for (let i = 0; i < overlap; i++) {
         sMain = (sMain + 1831565813) | 0;
         sNeigh = (sNeigh + 1831565813) | 0;
-        const a = Math.floor((mix32(sMain) / 4294967296) * 30);
-        const b = Math.floor((mix32(sNeigh) / 4294967296) * 30);
-        if ((b - a + 30) % 30 !== state.wantDiff[i]) { ok = false; break; }
+        let x = sMain;
+        x = Math.imul(x ^ (x >>> 15), x | 1);
+        x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+        x = (x ^ (x >>> 14)) >>> 0;
+        let y = sNeigh;
+        y = Math.imul(y ^ (y >>> 15), y | 1);
+        y ^= y + Math.imul(y ^ (y >>> 7), y | 61);
+        y = (y ^ (y >>> 14)) >>> 0;
+        if ((((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
       }
       if (ok) {
-        state.found = [...state.digits];
-        state.done = true;
-        break;
-      }
-      // 12桁の30進オドメータを進め、lowHashを差分更新する
-      let pos = 11;
-      while (pos >= 0) {
-        if (state.digits[pos] < 29) {
-          state.digits[pos]++;
-          state.lowHash = (state.lowHash + state.pow31[pos]) | 0;
-          break;
+        const digits = digitsFromLowHash(X);
+        if (digits) {
+          state.found = digits;
+          state.done = true;
+          state.lowHash = X;
+          return state;
         }
-        state.lowHash = (state.lowHash - 29 * state.pow31[pos]) | 0;
-        state.digits[pos] = 0;
-        pos--;
+        // 桁に戻せない候補は捨てて続行（ほぼ起きない）
       }
-      if (pos < 0) state.done = true; // 全探索終了（見つからなかった）
+      X = (X + 1) | 0;
+      if (X === 0) { state.done = true; break; } // 2^32通り全探索終了
     }
+    state.lowHash = X;
     return state;
   }
 
-  // 見つかった lowDigits から両冊のURL等を構成する
+  /* Web Worker用探索。単一ファイルを維持するため、関数を文字列化して
+     Blob URLから起動する。担当範囲は lowHash の開始値と刻みで分割し
+     （worker w は w, w+count, w+2count, ...）、複数Workerが重ならない
+     候補を並列に探す。条件を満たす候補の密度はどこでも同じなので、
+     最初に見つけたWorkerの結果を使えばよい。
+     メッセージ: {type:"progress"|"found"|"done", trials, digits?} */
+  function searchWorkerMain() {
+    function digitsFromLowHash(X) {
+      for (let k = 0; k < 1000000; k++) {
+        let rest = BigInt(X >>> 0) + BigInt(k) * 4294967296n;
+        const digits = new Array(12).fill(0);
+        let ok = true;
+        for (let j = 0; j < 12; j++) {
+          const d = Number(rest % 31n);
+          if (d === 30) { ok = false; break; }
+          digits[11 - j] = d;
+          rest /= 31n;
+        }
+        if (ok && rest === 0n) return digits;
+      }
+      return null;
+    }
+    self.onmessage = (e) => {
+      const p = e.data;
+      const want = p.wantDiff, overlap = p.overlap;
+      const baseMain = p.baseMain, baseNeigh = p.baseNeighbor;
+      const K = 30 / 4294967296;
+      const maxTrials = Math.ceil(4294967296 / p.stride);
+      let trials = 0;
+      let lastReport = Date.now();
+      let X = p.startX | 0;
+      while (trials < maxTrials) {
+        trials++;
+        let sMain = (baseMain + X) ^ 13171;
+        let sNeigh = (baseNeigh + X) ^ 13171;
+        let ok = true;
+        for (let i = 0; i < overlap; i++) {
+          sMain = (sMain + 1831565813) | 0;
+          sNeigh = (sNeigh + 1831565813) | 0;
+          let x = sMain;
+          x = Math.imul(x ^ (x >>> 15), x | 1);
+          x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+          x = (x ^ (x >>> 14)) >>> 0;
+          let y = sNeigh;
+          y = Math.imul(y ^ (y >>> 15), y | 1);
+          y ^= y + Math.imul(y ^ (y >>> 7), y | 61);
+          y = (y ^ (y >>> 14)) >>> 0;
+          if ((((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
+        }
+        if (ok) {
+          const digits = digitsFromLowHash(X);
+          if (digits) {
+            self.postMessage({ type: "found", trials, digits });
+            return;
+          }
+        }
+        if ((trials & 0x3fffff) === 0) {
+          const now = Date.now();
+          if (now - lastReport >= 250) {
+            lastReport = now;
+            self.postMessage({ type: "progress", trials });
+          }
+        }
+        X = (X + p.stride) | 0;
+      }
+      self.postMessage({ type: "done", trials });
+    };
+  }
+  function searchWorkerSource() {
+    return "(" + searchWorkerMain.toString() + ")();";
+  }
+
+
+  /* 探索なしで即構成する（隣の配置が1行目以内／位置指定の場合）。
+     1冊目は1文字目から、隣は重ならない位置に置くので座標桁の要求が
+     衝突せず、探索なしで座標が決まる */
+  function constructPair(input) {
+    const errors = validateSearch(input);
+    if (errors.length) return { errors };
+    const mainBookId = input.delta > 0 ? 0 : -input.delta;
+    const mainLen = input.mainText.length;
+    const neighLen = input.neighborText.length;
+    let neighborPos;
+    if (input.placement === "firstLine") {
+      // 区切り空白1文字を空けた位置を優先し、1行目（80文字）に収める
+      if (mainLen + 1 + neighLen <= 80) neighborPos = mainLen + 1;
+      else if (mainLen + neighLen <= 80) neighborPos = mainLen;
+      else return { errors: [`1行目（80文字）に収まりません（1冊目${mainLen}文字＋隣${neighLen}文字）。文字列を短くするか「位置指定」を使ってください`] };
+    } else if (input.placement === "position") {
+      neighborPos = input.neighborPos;
+      if (!Number.isInteger(neighborPos) || neighborPos < 0 || neighborPos + neighLen > WINDOW)
+        return { errors: [`隣の開始位置は0〜${WINDOW - neighLen}の整数にしてください`] };
+    } else {
+      return { errors: ["配置の指定が不正です"] };
+    }
+    const withSpace = neighborPos > mainLen && mainLen < WINDOW;
+    const neighLimit = input.placement === "firstLine" ? 80 : WINDOW;
+    const neighText = neighborPos + neighLen < neighLimit
+      ? input.neighborText + " " : input.neighborText;
+    const result = solve({
+      bookId: mainBookId,
+      neighborDelta: input.delta,
+      exactText: true,
+      main: { text: withSpace ? input.mainText + " " : input.mainText, pos: 0, page: 1 },
+      neighbor: { text: neighText, pos: neighborPos, page: 1 },
+    });
+    return { ...result, neighborPos, mainBookId, neighborBookId: mainBookId + input.delta };
+  }
+
+  // 見つかった lowDigits から両冊のURL等を構成する。
+  // 1冊目の文字列の直後には区切り空白を入れる（隣の条件がその位置まで
+  // 届いている場合は衝突回避のため入れない）
   function solveSearch(state) {
+    const mainText = state.input.mainText;
+    const withSpace = mainText.length < WINDOW &&
+      state.input.neighborText.length <= mainText.length;
     return solve({
       bookId: state.mainBookId,
       neighborDelta: state.input.delta,
       lowDigits: state.found,
       exactText: true,
-      main: { text: state.input.mainText, pos: 0, page: 1 },
+      main: { text: withSpace ? mainText + " " : mainText, pos: 0, page: 1 },
       neighbor: { text: state.input.neighborText, pos: 0, page: 1 },
     });
   }
 
-  return { ALPHABET, WINDOW, baseStream, invalidChars, solve, expectedTrials, createSearch, searchStep, solveSearch };
+  return { ALPHABET, WINDOW, baseStream, invalidChars, solve, expectedTrials, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -518,52 +685,77 @@ if (typeof document !== "undefined") {
   });
 
   /* ===== 探索モードUI ===== */
-  let searchState = null, searchTimer = null, searchStartedAt = 0;
+  let searchState = null, searchStartedAt = 0;
+  let searchWorkers = [], workerTrials = [], workersDone = 0;
+  let fallbackChannel = null, lastProgressAt = 0;
+  let searchRunId = 0, searchLabel = "探索中";
 
+  function workerCount() {
+    return Math.min(navigator.hardwareConcurrency || 4, 8);
+  }
+  function formatDuration(sec) {
+    if (sec < 90) return `約${Math.max(1, Math.round(sec))}秒`;
+    if (sec < 5400) return `約${Math.round(sec / 60)}分`;
+    return `約${(sec / 3600).toFixed(1)}時間`;
+  }
   function searchDelta() {
     const v = $("searchDirection").value;
     return v === "custom" ? num("searchDelta") : Number(v);
   }
   function updateSearchExpect() {
+    const placement = $("searchPlacement").value;
+    $("searchNeighborPos").disabled = placement !== "position";
+    $("searchStart").textContent = placement === "first" ? "探索する" : "構成する";
+    if (placement !== "first") {
+      $("searchExpect").textContent = placement === "firstLine"
+        ? "隣の文字列を1行目（80文字）以内の重ならない位置に置いて、探索なしで即構成します。"
+        : "隣の文字列を指定位置に置いて、探索なしで即構成します。";
+      return;
+    }
     const a = $("searchMainText").value, b = $("searchNeighborText").value;
     const overlap = Math.min(a.length, b.length);
     const expected = LibraryFinder.expectedTrials(a, b);
+    // 目安時間: 1コア約60M回/秒（Node実測）×並列数を想定した概算。WebGPUが使えればさらに速い
+    const estSec = expected / (60e6 * workerCount());
     $("searchExpect").textContent = overlap
-      ? `重なり${overlap}文字 → 期待試行回数は約${expected.toLocaleString()}回` +
+      ? `重なり${overlap}文字 → 期待試行回数は約${expected.toLocaleString()}回、` +
+        `目安時間は${formatDuration(estSec)}（CPU${workerCount()}並列想定の概算、WebGPUが使えればもっと速く、実機で変わります）` +
         (overlap >= 7 ? "（かなり時間がかかります）" : "")
       : "";
   }
   ["searchMainText", "searchNeighborText"].forEach((id) =>
     $(id).addEventListener("input", updateSearchExpect));
+  $("searchPlacement").addEventListener("change", updateSearchExpect);
   $("searchDirection").addEventListener("change", () => {
     $("searchDelta").disabled = $("searchDirection").value !== "custom";
   });
   updateSearchExpect();
 
-  function stopSearch(message) {
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = null;
+  function totalTrials() {
+    return searchWorkers.length
+      ? workerTrials.reduce((a, b) => a + b, 0)
+      : (searchState ? searchState.trials : 0);
+  }
+  function cleanupSearch() {
+    for (const w of searchWorkers) w.terminate();
+    searchWorkers = [];
+    fallbackChannel = null;
     $("searchStart").disabled = false;
     $("searchStop").disabled = true;
-    if (message) $("searchProgress").textContent = message;
+  }
+  function showProgress(force) {
+    const now = performance.now();
+    if (!force && now - lastProgressAt < 250) return; // DOM更新は250msごとに間引く
+    lastProgressAt = now;
+    const sec = (now - searchStartedAt) / 1000;
+    const trials = totalTrials();
+    $("searchProgress").textContent =
+      `${searchLabel}… ${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒` +
+      (sec > 0.5 ? `（約${Math.round(trials / sec / 1e6 * 10) / 10}M回/秒）` : "");
   }
 
-  function searchChunk() {
-    const deadline = performance.now() + 12; // ブラウザを固めないよう細切れに実行
-    while (performance.now() < deadline && !searchState.done)
-      LibraryFinder.searchStep(searchState, 200000);
-    const sec = (performance.now() - searchStartedAt) / 1000;
-    $("searchProgress").textContent =
-      `探索中… ${searchState.trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒` +
-      (sec > 0.5 ? `（約${Math.round(searchState.trials / sec / 1e6 * 10) / 10}M回/秒）` : "");
-    if (!searchState.done) { searchTimer = setTimeout(searchChunk, 0); return; }
-    if (!searchState.found) {
-      stopSearch(`見つかりませんでした（${searchState.trials.toLocaleString()}回試行で全探索終了）`);
-      return;
-    }
-    const result = LibraryFinder.solveSearch(searchState);
-    stopSearch(`見つかりました（${searchState.trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
-      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`);
+  function showPairResult(result, message) {
+    $("searchProgress").textContent = message;
     if (result.errors.length) {
       $("searchProgress").textContent += "\n" + result.errors.join("\n");
       return;
@@ -578,12 +770,223 @@ if (typeof document !== "undefined") {
     renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span);
   }
 
+  function finishSearch() {
+    const sec = (performance.now() - searchStartedAt) / 1000;
+    const trials = totalTrials();
+    cleanupSearch();
+    if (!searchState.found) {
+      $("searchProgress").textContent =
+        `見つかりませんでした（${trials.toLocaleString()}回試行で全探索終了）`;
+      return;
+    }
+    const result = LibraryFinder.solveSearch(searchState);
+    $("searchProgress").textContent =
+      `見つかりました（${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
+      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`;
+    if (result.errors.length) {
+      $("searchProgress").textContent += "\n" + result.errors.join("\n");
+      return;
+    }
+    $("searchResult").style.display = "block";
+    $("searchMainUrl").textContent = result.main.url;
+    $("searchMainUrl").href = result.main.url;
+    $("searchNeighborUrl").textContent = result.neighbor.url;
+    $("searchNeighborUrl").href = result.neighbor.url;
+    $("searchCoords").textContent = `(${result.coords.join(", ")})`;
+    renderPreview($("searchMainPreview"), result.main.preview, result.main.span);
+    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span);
+  }
+
+  // Workerが使えない環境向け: メインスレッドで細切れに実行する。
+  // setTimeoutの最小間隔クランプを避けるためMessageChannelで譲る
+  function fallbackChunk() {
+    if (!searchState || searchState.done) return;
+    const deadline = performance.now() + 12;
+    while (performance.now() < deadline && !searchState.done)
+      LibraryFinder.searchStep(searchState, 200000);
+    showProgress(false);
+    if (searchState.done) { finishSearch(); return; }
+    fallbackChannel.port2.postMessage(null);
+  }
+  function startFallback() {
+    fallbackChannel = new MessageChannel();
+    fallbackChannel.port1.onmessage = fallbackChunk;
+    fallbackChunk();
+  }
+
+
+  /* WebGPU探索: lowHash列挙は各スレッドが独立に判定できるのでGPU向き。
+     結果候補は必ずCPUで検証（checkLowHash＋桁への逆変換）してから採用し、
+     使えない・失敗した場合はWorker並列にフォールバックする */
+  const GPU_SHADER = `
+    struct Params { baseMain: u32, baseNeigh: u32, startX: u32, overlap: u32 };
+    @group(0) @binding(0) var<uniform> params: Params;
+    @group(0) @binding(1) var<storage, read> want: array<u32>;
+    @group(0) @binding(2) var<storage, read_write> result: array<atomic<u32>, 2>;
+    fn mix32(n0: u32) -> u32 {
+      var n = n0;
+      n = (n ^ (n >> 15u)) * (n | 1u);
+      n = n ^ (n + (n ^ (n >> 7u)) * (n | 61u));
+      return n ^ (n >> 14u);
+    }
+    fn charOf(m: u32) -> u32 {
+      // floor(m * 30 / 2^32) を64ビット演算なしで計算する
+      let hi = m >> 16u;
+      let lo = m & 0xffffu;
+      return (hi * 30u + ((lo * 30u) >> 16u)) >> 16u;
+    }
+    @compute @workgroup_size(256)
+    fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+      let X = params.startX + gid.x;
+      var sMain = (params.baseMain + X) ^ 13171u;
+      var sNeigh = (params.baseNeigh + X) ^ 13171u;
+      for (var i = 0u; i < params.overlap; i++) {
+        sMain += 1831565813u;
+        sNeigh += 1831565813u;
+        let a = charOf(mix32(sMain));
+        let b = charOf(mix32(sNeigh));
+        if ((b + 30u - a) % 30u != want[i]) { return; }
+      }
+      if (atomicCompareExchangeWeak(&result[0], 0u, 1u).exchanged) {
+        atomicStore(&result[1], X);
+      }
+    }`;
+
+  async function gpuSearch(runId) {
+    if (!navigator.gpu) throw new Error("WebGPUなし");
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) throw new Error("WebGPUアダプタなし");
+    const device = await adapter.requestDevice();
+    const module = device.createShaderModule({ code: GPU_SHADER });
+    const pipeline = await device.createComputePipelineAsync({
+      layout: "auto",
+      compute: { module, entryPoint: "main" },
+    });
+    const uniformBuf = device.createBuffer({
+      size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const wantBuf = device.createBuffer({
+      size: Math.max(4, searchState.overlap * 4),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(wantBuf, 0, new Uint32Array(searchState.wantDiff));
+    const resultBuf = device.createBuffer({
+      size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const stagingBuf = device.createBuffer({
+      size: 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const bindGroup = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuf } },
+        { binding: 1, resource: { buffer: wantBuf } },
+        { binding: 2, resource: { buffer: resultBuf } },
+      ],
+    });
+    const WORKGROUPS = 65535, PER_DISPATCH = WORKGROUPS * 256;
+    let startX = 0;
+    searchLabel = "GPU探索中";
+    while (runId === searchRunId && !searchState.done) {
+      device.queue.writeBuffer(resultBuf, 0, new Uint32Array([0, 0]));
+      device.queue.writeBuffer(uniformBuf, 0, new Uint32Array([
+        searchState.baseMain >>> 0, searchState.baseNeighbor >>> 0,
+        startX >>> 0, searchState.overlap]));
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindGroup);
+      pass.dispatchWorkgroups(WORKGROUPS);
+      pass.end();
+      encoder.copyBufferToBuffer(resultBuf, 0, stagingBuf, 0, 8);
+      device.queue.submit([encoder.finish()]);
+      await stagingBuf.mapAsync(GPUMapMode.READ);
+      const view = new Uint32Array(stagingBuf.getMappedRange().slice(0));
+      stagingBuf.unmap();
+      searchState.trials += PER_DISPATCH;
+      showProgress(false);
+      if (view[0] !== 0) {
+        const X = view[1] | 0;
+        // GPU結果をCPUで検証してから採用する
+        if (LibraryFinder.checkLowHash(searchState, X)) {
+          const digits = LibraryFinder.digitsFromLowHash(X);
+          if (digits) {
+            searchState.found = digits;
+            searchState.done = true;
+            finishSearch();
+            return true;
+          }
+        }
+        // 検証に落ちた候補は捨てて続行（通常は起きない）
+      }
+      startX = (startX + PER_DISPATCH) >>> 0;
+      if (searchState.trials >= 4294967296) {
+        searchState.done = true;
+        finishSearch();
+        return true;
+      }
+    }
+    return true; // 停止された
+  }
+
+  function startWorkers() {
+    const count = workerCount();
+    const url = URL.createObjectURL(
+      new Blob([LibraryFinder.searchWorkerSource()], { type: "text/javascript" }));
+    workerTrials = new Array(count).fill(0);
+    workersDone = 0;
+    try {
+      for (let w = 0; w < count; w++) {
+        const worker = new Worker(url);
+        worker.onmessage = (e) => {
+          const m = e.data;
+          workerTrials[w] = m.trials;
+          if (m.type === "found") {
+            searchState.found = m.digits;
+            searchState.done = true;
+            finishSearch();
+          } else if (m.type === "done") {
+            workersDone++;
+            if (workersDone >= count) { searchState.done = true; finishSearch(); }
+            else showProgress(false);
+          } else {
+            showProgress(false);
+          }
+        };
+        worker.onerror = () => {
+          if (searchWorkers.length) { cleanupSearch(); startFallback(); }
+        };
+        searchWorkers.push(worker);
+        worker.postMessage({
+          baseMain: searchState.baseMain,
+          baseNeighbor: searchState.baseNeighbor,
+          wantDiff: searchState.wantDiff,
+          overlap: searchState.overlap,
+          startX: w,
+          stride: count,
+        });
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   $("searchStart").addEventListener("click", () => {
     const input = {
       mainText: $("searchMainText").value,
       neighborText: $("searchNeighborText").value,
       delta: searchDelta(),
     };
+    const placement = $("searchPlacement").value;
+    if (placement !== "first") {
+      const result = LibraryFinder.constructPair({
+        ...input, placement, neighborPos: num("searchNeighborPos") });
+      $("searchResult").style.display = "none";
+      if (result.errors.length) {
+        $("searchProgress").textContent = result.errors.join("\n");
+        return;
+      }
+      showPairResult(result,
+        `構成しました（隣の文字列は${result.neighborPos}文字目から、` +
+        `bookId ${result.mainBookId} と ${result.neighborBookId}）`);
+      return;
+    }
     searchState = LibraryFinder.createSearch(input);
     if (searchState.errors.length) {
       $("searchProgress").textContent = searchState.errors.join("\n");
@@ -599,11 +1002,27 @@ if (typeof document !== "undefined") {
     $("searchStart").disabled = true;
     $("searchStop").disabled = false;
     searchStartedAt = performance.now();
-    searchChunk();
+    lastProgressAt = 0;
+    searchLabel = "探索中";
+    showProgress(true);
+    const runId = ++searchRunId;
+    gpuSearch(runId).catch(() => {
+      if (runId !== searchRunId || searchState.done) return;
+      searchLabel = "探索中";
+      searchState.trials = 0;
+      if (typeof Worker !== "undefined") {
+        try { startWorkers(); return; }
+        catch (err) { cleanupSearch(); $("searchStart").disabled = true; $("searchStop").disabled = false; }
+      }
+      startFallback();
+    });
   });
   $("searchStop").addEventListener("click", () => {
+    searchRunId++;
+    const trials = totalTrials();
     if (searchState) searchState.done = true;
-    stopSearch(`停止しました（${searchState ? searchState.trials.toLocaleString() : 0}回試行）`);
+    cleanupSearch();
+    $("searchProgress").textContent = `停止しました（${trials.toLocaleString()}回試行）`;
   });
 
   generate(); // 初期値で即生成
