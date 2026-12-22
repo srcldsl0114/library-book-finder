@@ -23,6 +23,10 @@
   input[type="number"] { width: 110px; }
   .row { display: flex; gap: 18px; flex-wrap: wrap; }
   .hint { font-size: .84rem; opacity: .75; }
+  .estimate { border: 1px solid #4a6cf766; background: #4a6cf714; border-radius: 10px;
+              padding: 10px 14px; margin: 12px 0; font-size: .95rem; }
+  .estimate strong { font-size: 1.15rem; }
+  .estimate .detail { display: block; font-size: .84rem; opacity: .8; margin-top: 2px; }
   button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid #8888;
            background: #4a6cf722; color: inherit; cursor: pointer; }
   button:hover { background: #4a6cf744; }
@@ -36,6 +40,8 @@
              word-break: break-all; border: 1px solid #8886; border-radius: 8px; padding: 10px 12px; }
   .preview mark { background: #ffd54d; color: #111; border-radius: 3px; padding: 0 1px; }
   @media (prefers-color-scheme: dark) { .preview mark { background: #b58900; color: #fff; } }
+  .preview mark.wild { background: #7ec8e3; }
+  @media (prefers-color-scheme: dark) { .preview mark.wild { background: #1f6f8b; } }
   .coords { font-family: ui-monospace, monospace; font-size: .82rem; word-break: break-all; }
   h2 { font-size: 1.05rem; margin: 22px 0 6px; }
 </style>
@@ -94,6 +100,8 @@
         <select id="searchDirection">
           <option value="1" selected>右隣（bookId+1）</option>
           <option value="-1">左隣（bookId-1）</option>
+          <option value="-130">上の本（bookId-130）</option>
+          <option value="130">下の本（bookId+130）</option>
           <option value="custom">bookId差分を直接指定</option>
         </select>
       </label>
@@ -101,12 +109,14 @@
         <input type="number" id="searchDelta" value="1" step="1" disabled>
       </label>
     </div>
-    <p class="hint">右隣（+1）は実サイトで「1冊目／2冊目」の隣同士を確認済み。左隣（-1）はその逆向きです。
-    上・下の本がbookId差分いくつかは未解明のため、差分が分かったら直接指定で使ってください。
+    <p class="hint">方向は実サイト調査で判明しています。1段は130冊で、右隣は+1、左隣は-1、
+    下の本（1段下・同じ冊目）は+130、上の本は-130です（A棚1段1冊目=bookId 0、2段1冊目=130、B棚1段1冊目=1305）。
+    両冊が範囲内に入るよう、1冊目のbookIdは自動で調整します。
     「1文字目から」は両冊とも1文字目から一致させるため探索が必要です（重なる文字数が多いほど難しくなります）。
     「1行目以内」は隣の文字列が1行目（80文字）に収まる重ならない位置を自動で選んで即構成します。
-    「位置指定」は隣の開始位置を指定して即構成します（1冊目と重なる位置は通常衝突します）。</p>
-    <p class="hint" id="searchExpect"></p>
+    「位置指定」は隣の開始位置を指定して即構成します（1冊目と重なる位置は通常衝突します）。
+    文字列にはワイルドカード <code>*</code>（どの文字でもいい）が使えます。重なる位置でどちらか一方でも <code>*</code> なら、その位置は条件から外れて探索が楽になります（例: <code>https:*</code>）。</p>
+    <div class="estimate" id="searchExpect" aria-live="polite"></div>
     <div class="row">
       <button id="searchStart" type="button">探索する</button>
       <button id="searchStop" type="button" disabled>停止</button>
@@ -128,8 +138,9 @@
     </div>
   </fieldset>
 
-  <p class="hint">使える文字は <code>a–z</code> と <code>.</code> <code>,</code> <code>:</code> と空白の30種類だけです
+  <p class="hint">使える文字は <code>a–z</code> と <code>.</code> <code>,</code> <code>:</code> と空白の30種類です
   （大文字・数字・<code>/</code>・日本語は使えません。URLなら <code>https:example.com</code> の形で）。
+  ワイルドカード <code>*</code> は「どの文字でもいい」という意味で、その位置は拘束されません（プレビューでは実際に生成された文字を水色で表示します）。
   文字列の直後には区切りの空白を自動で1つ入れます（231文字に収まる場合）。</p>
 
   <button id="generate" type="button">本のURLを作る</button>
@@ -214,8 +225,10 @@ const LibraryFinder = (() => {
     return out;
   }
 
+  const WILDCARD = "*"; // どの文字でもいい、という条件記号（本文の文字ではない）
+
   function invalidChars(text) {
-    return [...new Set([...text].filter((c) => !ALPHABET.includes(c)))];
+    return [...new Set([...text].filter((c) => c !== WILDCARD && !ALPHABET.includes(c)))];
   }
 
   // 条件1件を検証し、区切り空白を足した実効文字列を返す
@@ -224,7 +237,7 @@ const LibraryFinder = (() => {
     const bad = invalidChars(cond.text);
     if (bad.length) {
       errors.push(`${label}: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}` +
-        `\n  使えるのは a-z と . , : と空白だけです` +
+        `\n  使えるのは a-z と . , : と空白、それとワイルドカード *（どの文字でもいい）です` +
         (bad.some((c) => /[A-Z]/.test(c)) ? "（大文字は小文字にしてください）" : "") +
         (bad.includes("/") ? "（/ は使えないので https:example.com の形にしてください）" : ""));
     }
@@ -272,6 +285,7 @@ const LibraryFinder = (() => {
     for (const cond of conditions) {
       const base = baseStream(cond.bookId, cond.page, WINDOW, input.lowDigits);
       [...cond.effective].forEach((ch, i) => {
+        if (ch === WILDCARD) return; // どの文字でもいい位置は座標桁を拘束しない
         const pos = cond.pos + i;
         const digit = (ALPHABET.indexOf(ch) - base[pos] + 30) % 30;
         const prev = required.get(pos);
@@ -345,6 +359,15 @@ const LibraryFinder = (() => {
       return chars.join("");
     }
 
+    // ワイルドカード位置（プレビューで実際の文字を区別表示するため）
+    function wildcardPositions(cond) {
+      const positions = [];
+      [...cond.effective].forEach((ch, i) => {
+        if (ch === WILDCARD) positions.push(cond.pos + i);
+      });
+      return positions;
+    }
+
     const result = {
       errors: [],
       coords: coords.map(String),
@@ -352,11 +375,13 @@ const LibraryFinder = (() => {
         url: `${BASE_URL}/book/${bookCode(input.bookId, main.page)}`,
         preview: preview(conditions[0]),
         span: [main.pos, main.pos + main.effective.length],
+        wildcards: wildcardPositions(main),
       },
       neighbor: neighbor ? {
         url: `${BASE_URL}/book/${bookCode(input.bookId + delta, neighbor.page)}`,
         preview: preview(conditions[1]),
         span: [neighbor.pos, neighbor.pos + neighbor.effective.length],
+        wildcards: wildcardPositions(neighbor),
       } : null,
     };
     return result;
@@ -370,8 +395,33 @@ const LibraryFinder = (() => {
      素の文字列は座標下位4桁（12桁）で変わるので、その12桁を列挙して
      条件を満たすものを探す。期待試行回数は 30^(重なり文字数)。
   */
+  // 実効的な重なり文字数: 重なる位置のうち、両方ともワイルドカードでない位置数。
+  // どちらか一方でも * の位置は差分条件から外れるので探索がその分楽になる
+  function effectiveOverlap(mainText, neighborText) {
+    const overlap = Math.min(mainText.length, neighborText.length);
+    let count = 0;
+    for (let i = 0; i < overlap; i++)
+      if (mainText[i] !== WILDCARD && neighborText[i] !== WILDCARD) count++;
+    return count;
+  }
+
   function expectedTrials(mainText, neighborText) {
-    return 30 ** Math.min(mainText.length, neighborText.length);
+    return 30 ** effectiveOverlap(mainText, neighborText);
+  }
+
+  // 推定秒数。expectedは期待試行回数（平均）、rateは1秒あたりの試行回数
+  function estimateSeconds(expected, rate) {
+    if (!(expected > 0) || !(rate > 0)) return null;
+    return expected / rate;
+  }
+
+  // 実行中の残り推定秒数。期待試行回数に届くまでは残り回数ベース。
+  // 平均を超えても見つからない場合は、確率的には平均でもう一度
+  // 期待試行回数分ほどかかる見込みとして表示する（0秒にはしない）
+  function remainingSeconds(expected, trialsDone, rate) {
+    if (!(expected > 0) || !(rate > 0)) return null;
+    const remainingTrials = trialsDone < expected ? expected - trialsDone : expected;
+    return remainingTrials / rate;
   }
 
   function validateSearch(input) {
@@ -379,7 +429,7 @@ const LibraryFinder = (() => {
     for (const [text, label] of [[input.mainText, "1冊目の開始文字列"], [input.neighborText, "隣の本の開始文字列"]]) {
       if (!text) errors.push(`${label}を入れてください`);
       const bad = invalidChars(text || "");
-      if (bad.length) errors.push(`${label}: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}（使えるのは a-z と . , : と空白だけです）`);
+      if (bad.length) errors.push(`${label}: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}（使えるのは a-z と . , : と空白、それとワイルドカード * です）`);
       if (text && text.length > WINDOW) errors.push(`${label}: 冒頭${WINDOW}文字を超えています`);
     }
     if (!Number.isInteger(input.delta) || input.delta === 0)
@@ -397,8 +447,11 @@ const LibraryFinder = (() => {
     const neighborBookId = mainBookId + input.delta;
     const overlap = Math.min(input.mainText.length, input.neighborText.length);
     const wantDiff = [];
-    for (let i = 0; i < overlap; i++)
-      wantDiff.push((ALPHABET.indexOf(input.neighborText[i]) - ALPHABET.indexOf(input.mainText[i]) + 30) % 30);
+    for (let i = 0; i < overlap; i++) {
+      // どちらか一方でもワイルドカードなら差分条件なし（-1で表す）
+      if (input.mainText[i] === WILDCARD || input.neighborText[i] === WILDCARD) wantDiff.push(-1);
+      else wantDiff.push((ALPHABET.indexOf(input.neighborText[i]) - ALPHABET.indexOf(input.mainText[i]) + 30) % 30);
+    }
     // 種ハッシュ = book由来部分 + Σ lowDigits[i] * 31^(11-i)
     const pow31 = new Array(12);
     pow31[11] = 1;
@@ -452,7 +505,7 @@ const LibraryFinder = (() => {
       sNeigh = (sNeigh + 1831565813) | 0;
       const a = (mix32(sMain) * K) | 0;
       const b = (mix32(sNeigh) * K) | 0;
-      if (((b - a + 30) % 30) !== state.wantDiff[i]) return false;
+      if (state.wantDiff[i] >= 0 && ((b - a + 30) % 30) !== state.wantDiff[i]) return false;
     }
     return true;
   }
@@ -480,7 +533,7 @@ const LibraryFinder = (() => {
         y = Math.imul(y ^ (y >>> 15), y | 1);
         y ^= y + Math.imul(y ^ (y >>> 7), y | 61);
         y = (y ^ (y >>> 14)) >>> 0;
-        if ((((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
+        if (want[i] >= 0 && (((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
       }
       if (ok) {
         const digits = digitsFromLowHash(X);
@@ -523,6 +576,38 @@ const LibraryFinder = (() => {
     }
     self.onmessage = (e) => {
       const p = e.data;
+      if (p.type === "benchmark") {
+        // 実機速度の校正用: 探索と同じ判定ループを短時間だけ回して試行回数を返す
+        const want = p.wantDiff, overlap = p.overlap;
+        const baseMain = p.baseMain, baseNeigh = p.baseNeighbor;
+        const K = 30 / 4294967296;
+        const deadline = Date.now() + (p.durationMs || 80);
+        let trials = 0, X = p.startX | 0;
+        while (true) {
+          for (let batch = 0; batch < 200000; batch++) {
+            trials++;
+            let sMain = (baseMain + X) ^ 13171;
+            let sNeigh = (baseNeigh + X) ^ 13171;
+            for (let i = 0; i < overlap; i++) {
+              sMain = (sMain + 1831565813) | 0;
+              sNeigh = (sNeigh + 1831565813) | 0;
+              let x = sMain;
+              x = Math.imul(x ^ (x >>> 15), x | 1);
+              x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+              x = (x ^ (x >>> 14)) >>> 0;
+              let y = sNeigh;
+              y = Math.imul(y ^ (y >>> 15), y | 1);
+              y ^= y + Math.imul(y ^ (y >>> 7), y | 61);
+              y = (y ^ (y >>> 14)) >>> 0;
+              if (want[i] >= 0 && (((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) break;
+            }
+            X = (X + p.stride) | 0;
+          }
+          if (Date.now() >= deadline) break;
+        }
+        self.postMessage({ type: "benchmark", trials });
+        return;
+      }
       const want = p.wantDiff, overlap = p.overlap;
       const baseMain = p.baseMain, baseNeigh = p.baseNeighbor;
       const K = 30 / 4294967296;
@@ -546,7 +631,7 @@ const LibraryFinder = (() => {
           y = Math.imul(y ^ (y >>> 15), y | 1);
           y ^= y + Math.imul(y ^ (y >>> 7), y | 61);
           y = (y ^ (y >>> 14)) >>> 0;
-          if ((((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
+          if (want[i] >= 0 && (((y * K) | 0) - ((x * K) | 0) + 30) % 30 !== want[i]) { ok = false; break; }
         }
         if (ok) {
           const digits = digitsFromLowHash(X);
@@ -625,7 +710,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WINDOW, baseStream, invalidChars, solve, expectedTrials, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair };
+  return { ALPHABET, WILDCARD, WINDOW, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -635,13 +720,24 @@ if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
   const num = (id) => Number($(id).value);
 
-  function renderPreview(el, text, span) {
+  function renderPreview(el, text, span, wildcards) {
     el.textContent = "";
     const [s, e] = span;
+    const wild = new Set(wildcards || []);
     el.append(document.createTextNode(text.slice(0, s)));
-    const mark = document.createElement("mark");
-    mark.textContent = text.slice(s, e);
-    el.append(mark, document.createTextNode(text.slice(e)));
+    // 条件箇所は黄色、ワイルドカード位置（実際の生成文字）は水色で区別する
+    let runStart = s, runWild = wild.has(s);
+    for (let i = s + 1; i <= e; i++) {
+      if (i === e || wild.has(i) !== runWild) {
+        const mark = document.createElement("mark");
+        if (runWild) mark.className = "wild";
+        mark.textContent = text.slice(runStart, i);
+        el.append(mark);
+        runStart = i;
+        runWild = wild.has(i);
+      }
+    }
+    el.append(document.createTextNode(text.slice(e)));
   }
 
   function generate() {
@@ -663,7 +759,7 @@ if (typeof document !== "undefined") {
     resultEl.style.display = "block";
     $("mainUrl").textContent = result.main.url;
     $("mainUrl").href = result.main.url;
-    renderPreview($("mainPreview"), result.main.preview, result.main.span);
+    renderPreview($("mainPreview"), result.main.preview, result.main.span, result.main.wildcards);
     $("coords").textContent = `(${result.coords.join(", ")})`;
     const hasNeighbor = !!result.neighbor;
     $("neighborResult").style.display = hasNeighbor ? "" : "none";
@@ -671,7 +767,7 @@ if (typeof document !== "undefined") {
     if (hasNeighbor) {
       $("neighborUrl").textContent = result.neighbor.url;
       $("neighborUrl").href = result.neighbor.url;
-      renderPreview($("neighborPreview"), result.neighbor.preview, result.neighbor.span);
+      renderPreview($("neighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
     }
   }
 
@@ -689,14 +785,101 @@ if (typeof document !== "undefined") {
   let searchWorkers = [], workerTrials = [], workersDone = 0;
   let fallbackChannel = null, lastProgressAt = 0;
   let searchRunId = 0, searchLabel = "探索中";
+  let searchExpectedTrials = 0;      // 実行中の期待試行回数（残り推定用）
+  let calibratedRate = null;         // ベンチマークで測った実機速度（回/秒）
+  let benchmarkPromise = null;
+  let gpuAvailable = null;           // null=未確認, true/false
 
   function workerCount() {
     return Math.min(navigator.hardwareConcurrency || 4, 8);
   }
   function formatDuration(sec) {
-    if (sec < 90) return `約${Math.max(1, Math.round(sec))}秒`;
+    if (sec == null || !isFinite(sec)) return "不明";
+    if (sec < 1) return "約1秒未満";
+    if (sec < 10) return `約${sec.toFixed(1)}秒`;
+    if (sec < 90) return `約${Math.round(sec)}秒`;
     if (sec < 5400) return `約${Math.round(sec / 60)}分`;
     return `約${(sec / 3600).toFixed(1)}時間`;
+  }
+  // 推定に使う速度。ベンチマーク済みなら実機速度、未測定なら
+  // 1コア約60M回/秒（Node実測）×並列数の概算
+  function assumedRate() {
+    return calibratedRate || 60e6 * workerCount();
+  }
+
+  /* 実機速度の校正: 探索と同じ判定ループをWorker並列で約80ms回し、
+     合計試行回数から回/秒を出す。UIスレッドは固めない。
+     結果はキャッシュし、推定表示に反映する */
+  function calibrateBenchmark() {
+    if (calibratedRate) return Promise.resolve(calibratedRate);
+    if (benchmarkPromise) return benchmarkPromise;
+    benchmarkPromise = new Promise((resolve) => {
+      const finish = (rate) => {
+        if (rate > 0) calibratedRate = rate;
+        benchmarkPromise = null;
+        updateSearchExpect();
+        resolve(calibratedRate);
+      };
+      const overlap = Math.max(1, Math.min(
+        $("searchMainText").value.length, $("searchNeighborText").value.length, 6));
+      const dummy = LibraryFinder.createSearch({
+        mainText: "a".repeat(overlap), neighborText: "b".repeat(overlap), delta: 1 });
+      if (dummy.errors.length || typeof Worker === "undefined") { finish(null); return; }
+      const count = workerCount();
+      let url;
+      try {
+        url = URL.createObjectURL(
+          new Blob([LibraryFinder.searchWorkerSource()], { type: "text/javascript" }));
+      } catch (err) { finish(null); return; }
+      const startedAt = performance.now();
+      let done = 0, total = 0, settled = false;
+      const workers = [];
+      const settle = (rate) => {
+        if (settled) return;
+        settled = true;
+        for (const w of workers) w.terminate();
+        URL.revokeObjectURL(url);
+        finish(rate);
+      };
+      const timer = setTimeout(() => settle(null), 3000);
+      try {
+        for (let w = 0; w < count; w++) {
+          const worker = new Worker(url);
+          workers.push(worker);
+          worker.onmessage = (e) => {
+            if (e.data.type !== "benchmark") return;
+            total += e.data.trials;
+            done++;
+            if (done >= count) {
+              clearTimeout(timer);
+              const elapsed = (performance.now() - startedAt) / 1000;
+              settle(elapsed > 0 ? total / elapsed : null);
+            }
+          };
+          worker.onerror = () => { clearTimeout(timer); settle(null); };
+          worker.postMessage({
+            type: "benchmark", durationMs: 80,
+            baseMain: dummy.baseMain, baseNeighbor: dummy.baseNeighbor,
+            wantDiff: dummy.wantDiff, overlap: dummy.overlap,
+            startX: w, stride: count,
+          });
+        }
+      } catch (err) {
+        clearTimeout(timer);
+        settle(null);
+      }
+    });
+    return benchmarkPromise;
+  }
+
+  // WebGPUが使えるかだけ先に確認する（推定表示の注記用）
+  async function detectGpu() {
+    try {
+      gpuAvailable = !!(navigator.gpu && await navigator.gpu.requestAdapter());
+    } catch (err) {
+      gpuAvailable = false;
+    }
+    updateSearchExpect();
   }
   function searchDelta() {
     const v = $("searchDirection").value;
@@ -707,21 +890,36 @@ if (typeof document !== "undefined") {
     $("searchNeighborPos").disabled = placement !== "position";
     $("searchStart").textContent = placement === "first" ? "探索する" : "構成する";
     if (placement !== "first") {
-      $("searchExpect").textContent = placement === "firstLine"
-        ? "隣の文字列を1行目（80文字）以内の重ならない位置に置いて、探索なしで即構成します。"
-        : "隣の文字列を指定位置に置いて、探索なしで即構成します。";
+      $("searchExpect").innerHTML = "<strong>推定 約0秒（即構成）</strong>" +
+        `<span class="detail">${placement === "firstLine"
+          ? "隣の文字列を1行目（80文字）以内の重ならない位置に置いて、探索なしで即構成します。"
+          : "隣の文字列を指定位置に置いて、探索なしで即構成します。"}</span>`;
       return;
     }
     const a = $("searchMainText").value, b = $("searchNeighborText").value;
-    const overlap = Math.min(a.length, b.length);
+    const overlap = LibraryFinder.effectiveOverlap(a, b); // ワイルドカード位置を除いた実効重なり
+    if (!a.length || !b.length) {
+      $("searchExpect").innerHTML =
+        "<strong>推定 ―</strong><span class=\"detail\">開始文字列を入れると推定秒数を表示します。</span>";
+      return;
+    }
     const expected = LibraryFinder.expectedTrials(a, b);
-    // 目安時間: 1コア約60M回/秒（Node実測）×並列数を想定した概算。WebGPUが使えればさらに速い
-    const estSec = expected / (60e6 * workerCount());
-    $("searchExpect").textContent = overlap
-      ? `重なり${overlap}文字 → 期待試行回数は約${expected.toLocaleString()}回、` +
-        `目安時間は${formatDuration(estSec)}（CPU${workerCount()}並列想定の概算、WebGPUが使えればもっと速く、実機で変わります）` +
-        (overlap >= 7 ? "（かなり時間がかかります）" : "")
-      : "";
+    const rate = assumedRate();
+    const estSec = LibraryFinder.estimateSeconds(expected, rate);
+    const rateNote = calibratedRate
+      ? `実機ベンチマーク速度 約${Math.round(rate / 1e6)}M回/秒で計算`
+      : `CPU${workerCount()}並列想定の概算（実機速度を測定中…）`;
+    const gpuNote = gpuAvailable
+      ? "この推定はCPU換算で、WebGPU探索が使えるため実際はこれより速くなる見込みです（実行中は実測速度で残り推定を更新します）。"
+      : gpuAvailable === false
+        ? "WebGPUは使えないためCPU探索の推定です。"
+        : "WebGPUが使えればこれより速くなります。";
+    $("searchExpect").innerHTML =
+      `<strong>推定 ${formatDuration(estSec)}</strong>` +
+      `<span class="detail">実効的な重なり${overlap}文字（ワイルドカード位置を除く）→ 期待試行回数は約${expected.toLocaleString()}回` +
+      `（${rateNote}）。${gpuNote}` +
+      `期待値は平均なので、実際は前後します。` +
+      (overlap >= 7 ? "かなり時間がかかります。" : "") + "</span>";
   }
   ["searchMainText", "searchNeighborText"].forEach((id) =>
     $(id).addEventListener("input", updateSearchExpect));
@@ -730,6 +928,8 @@ if (typeof document !== "undefined") {
     $("searchDelta").disabled = $("searchDirection").value !== "custom";
   });
   updateSearchExpect();
+  // ページ表示を邪魔しないよう少し遅らせて実機速度とGPU可否を測る
+  setTimeout(() => { calibrateBenchmark(); detectGpu(); }, 300);
 
   function totalTrials() {
     return searchWorkers.length
@@ -749,9 +949,15 @@ if (typeof document !== "undefined") {
     lastProgressAt = now;
     const sec = (now - searchStartedAt) / 1000;
     const trials = totalTrials();
+    const rate = sec > 0.5 ? trials / sec : assumedRate();
+    const remainSec = LibraryFinder.remainingSeconds(searchExpectedTrials, trials, rate);
     $("searchProgress").textContent =
-      `${searchLabel}… ${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒` +
-      (sec > 0.5 ? `（約${Math.round(trials / sec / 1e6 * 10) / 10}M回/秒）` : "");
+      `${searchLabel}… 経過${sec.toFixed(1)}秒 / ${trials.toLocaleString()}回試行` +
+      (sec > 0.5 ? `（約${Math.round(rate / 1e6 * 10) / 10}M回/秒）` : "") +
+      (remainSec != null
+        ? ` / 残り推定 ${formatDuration(remainSec)}` +
+          `（期待約${searchExpectedTrials.toLocaleString()}回ベースの平均。実際は前後します）`
+        : "");
   }
 
   function showPairResult(result, message) {
@@ -766,8 +972,8 @@ if (typeof document !== "undefined") {
     $("searchNeighborUrl").textContent = result.neighbor.url;
     $("searchNeighborUrl").href = result.neighbor.url;
     $("searchCoords").textContent = `(${result.coords.join(", ")})`;
-    renderPreview($("searchMainPreview"), result.main.preview, result.main.span);
-    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span);
+    renderPreview($("searchMainPreview"), result.main.preview, result.main.span, result.main.wildcards);
+    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
   }
 
   function finishSearch() {
@@ -793,8 +999,8 @@ if (typeof document !== "undefined") {
     $("searchNeighborUrl").textContent = result.neighbor.url;
     $("searchNeighborUrl").href = result.neighbor.url;
     $("searchCoords").textContent = `(${result.coords.join(", ")})`;
-    renderPreview($("searchMainPreview"), result.main.preview, result.main.span);
-    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span);
+    renderPreview($("searchMainPreview"), result.main.preview, result.main.span, result.main.wildcards);
+    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
   }
 
   // Workerが使えない環境向け: メインスレッドで細切れに実行する。
@@ -845,7 +1051,7 @@ if (typeof document !== "undefined") {
         sNeigh += 1831565813u;
         let a = charOf(mix32(sMain));
         let b = charOf(mix32(sNeigh));
-        if ((b + 30u - a) % 30u != want[i]) { return; }
+        if (want[i] != 30u && (b + 30u - a) % 30u != want[i]) { return; }
       }
       if (atomicCompareExchangeWeak(&result[0], 0u, 1u).exchanged) {
         atomicStore(&result[1], X);
@@ -867,7 +1073,7 @@ if (typeof document !== "undefined") {
     const wantBuf = device.createBuffer({
       size: Math.max(4, searchState.overlap * 4),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(wantBuf, 0, new Uint32Array(searchState.wantDiff));
+    device.queue.writeBuffer(wantBuf, 0, new Uint32Array(searchState.wantDiff.map((d) => d < 0 ? 30 : d))); // -1（ワイルドカード）は30で表す
     const resultBuf = device.createBuffer({
       size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     const stagingBuf = device.createBuffer({
@@ -967,7 +1173,7 @@ if (typeof document !== "undefined") {
     }
   }
 
-  $("searchStart").addEventListener("click", () => {
+  $("searchStart").addEventListener("click", async () => {
     const input = {
       mainText: $("searchMainText").value,
       neighborText: $("searchNeighborText").value,
@@ -992,11 +1198,17 @@ if (typeof document !== "undefined") {
       $("searchProgress").textContent = searchState.errors.join("\n");
       return;
     }
-    const overlap = Math.min(input.mainText.length, input.neighborText.length);
+    const overlap = LibraryFinder.effectiveOverlap(input.mainText, input.neighborText);
+    searchExpectedTrials = LibraryFinder.expectedTrials(input.mainText, input.neighborText);
+    $("searchStart").disabled = true;
+    if (!calibratedRate) await calibrateBenchmark(); // 推定を実機速度で校正してから始める
+    updateSearchExpect();
     if (overlap >= 7) {
-      const expected = LibraryFinder.expectedTrials(input.mainText, input.neighborText);
-      if (!confirm(`重なりが${overlap}文字で、期待試行回数は約${expected.toLocaleString()}回です。かなり時間がかかりますが探索しますか？`))
+      const estSec = LibraryFinder.estimateSeconds(searchExpectedTrials, assumedRate());
+      if (!confirm(`実効的な重なりが${overlap}文字で、期待試行回数は約${searchExpectedTrials.toLocaleString()}回、推定${formatDuration(estSec)}です。かなり時間がかかりますが探索しますか？`)) {
+        $("searchStart").disabled = false;
         return;
+      }
     }
     $("searchResult").style.display = "none";
     $("searchStart").disabled = true;
