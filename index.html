@@ -164,11 +164,11 @@
     <p class="hint">方向は実サイト調査で判明しています。1段は130冊で、右隣は+1、左隣は-1、
     下の本（1段下・同じ冊目）は+130、上の本は-130です（A棚1段1冊目=bookId 0、2段1冊目=130、B棚1段1冊目=1305）。
     基準位置は左端に固定する必要はなく、位置関係さえ合っていればどこでも指定できます。
-    基準位置の既定値は「ランダム」で、方向に応じて段・棚の端を超えない範囲から実行のたびに選びます
-    （位置表示が正確なA棚の判明範囲内から選ぶため、再実行すると場所が変わりえます）。
+    基準位置の既定値は「ランダム」で、部屋全体（A〜L棚）から、方向に応じて段・棚の端を超えない位置を実行のたびに選びます
+    （再実行すると場所が変わりえます）。
     「自動」にすると、両冊が範囲内に入るよう1冊目のbookIdを端に寄せます（従来通り）。
-    棚・段・冊目からbookIdへの変換は、A棚全体とB棚1段1冊目までが判明範囲で、B棚2冊目以降（C棚以降を含む）は
-    「各棚1305冊」と仮定した推定です。正確な場所を指定したい場合はbookId直接指定が確実です。
+    棚構成はA〜E棚が各1305冊（10段目は135冊）、F〜L棚が各1300冊（各段130冊）です
+    （H棚以降の開始位置は計算による推定です）。
     段や棚の端を超える方向指定は通常エラーになり、ずらす提案を出します（「段・棚をまたいでもよい」で許可できます）。
     「1文字目から」は両冊とも1文字目から一致させるため探索が必要です（重なる文字数が多いほど難しくなります）。
     「1行目以内」は隣の文字列が1行目（80文字）に収まる重ならない位置を自動で選んで即構成します。
@@ -288,27 +288,29 @@ const LibraryFinder = (() => {
   }
 
   /* ===== 棚・段・冊目とbookIdの対応 =====
-     実サイト調査で判明している範囲:
-     - A棚は10段。1〜9段は各130冊、10段は135冊、計1305冊
-       （A棚1段1冊目=bookId 0、2段1冊目=130、6段82冊目=731）
-     - B棚1段1冊目 = bookId 1305
-     - 棚はA〜L程度、各10段とみられるが、B棚の内部構成とC棚以降の
-       開始位置・各棚の総冊数は未確認。B棚2冊目以降は「各棚1305冊
-       （1〜9段各130冊＋10段135冊）」という推定で変換し、その旨を表示する。
-       推定だとL棚は1270冊（10段目は100冊）で合計15625冊に一致する */
-  const ROW_SIZE = 130;          // 1段の冊数（A棚10段目だけ135冊）
-  const SHELF_SIZE = 1305;       // A棚の総冊数（B棚開始位置）
+     実サイト調査結果:
+     - A〜E棚: 各1305冊（10段、1〜9段各130冊、10段135冊）。
+       開始bookId A0 / B1305 / C2610 / D3915 / E5220（各棚1段1冊目で確認済み。
+       F棚開始6525も確認済み）
+     - F〜L棚: 各1300冊（10段、各段130冊）。
+       開始bookId F6525 / G7825（Gは1段6冊目=7830から逆算）/ H9125 /
+       I10425 / J11725 / K13025 / L14325（H以降は計算による推定だが、
+       合計 5*1305+7*1300=15625 が目録総数と一致し、
+       最終冊L棚10段130冊目も確認済み） */
+  const ROW_SIZE = 130;          // 1段の冊数（A〜E棚10段目だけ135冊）
+  const SHELF_STARTS = [0, 1305, 2610, 3915, 5220, 6525, 7825, 9125, 10425, 11725, 13025, 14325];
   const ROWS_PER_SHELF = 10;
   const SHELF_LETTERS = "ABCDEFGHIJKL";
+  // H棚（index 7）以降の開始位置は計算による推定
+  const FIRST_ESTIMATED_SHELF = 7;
 
   function rowCapacity(shelfIndex, row) {
     if (row < ROWS_PER_SHELF) return ROW_SIZE;
-    if (shelfIndex === 0) return 135; // A棚10段目は確認済み
-    return 135; // 他の棚も同じと推定（未確認）
+    return shelfIndex < 5 ? 135 : ROW_SIZE; // A〜E棚10段目は135冊、F〜L棚は130冊
   }
 
   // 棚（0=A）・段（1〜10）・冊目（1始まり）→ bookId。
-  // exact=true は判明範囲（A棚全体とB棚1段1冊目）での変換
+  // exact=false は開始位置が計算推定のH棚以降
   function positionToBookId(shelfIndex, row, pos) {
     const errors = [];
     if (!Number.isInteger(shelfIndex) || shelfIndex < 0 || shelfIndex >= SHELF_LETTERS.length)
@@ -320,25 +322,24 @@ const LibraryFinder = (() => {
     if (errors.length) return { errors };
     const capacity = rowCapacity(shelfIndex, row);
     if (pos > capacity)
-      errors.push(`${SHELF_LETTERS[shelfIndex]}棚${row}段は${capacity}冊までです（${pos}冊目は指定できません）` +
-        (shelfIndex > 0 ? "。ただしB棚以降の段ごとの冊数は推定です" : ""));
-    const bookId = shelfIndex * SHELF_SIZE + (row - 1) * ROW_SIZE + (pos - 1);
+      errors.push(`${SHELF_LETTERS[shelfIndex]}棚${row}段は${capacity}冊までです（${pos}冊目は指定できません）`);
+    const bookId = SHELF_STARTS[shelfIndex] + (row - 1) * ROW_SIZE + (pos - 1);
     if (bookId >= BOOKS_PER_ROOM)
-      errors.push(`その位置は部屋の冊数（${BOOKS_PER_ROOM}冊）を超えます（bookId換算 ${bookId}）。` +
-        "C棚以降の変換は推定のため、bookId直接指定も検討してください");
+      errors.push(`その位置は部屋の冊数（${BOOKS_PER_ROOM}冊）を超えます（bookId換算 ${bookId}）`);
     if (errors.length) return { errors };
-    const exact = shelfIndex === 0 || bookId === SHELF_SIZE;
+    const exact = shelfIndex < FIRST_ESTIMATED_SHELF;
     return { errors: [], bookId, exact };
   }
 
-  // bookId → 棚・段・冊目。判明範囲外は推定として exact=false
+  // bookId → 棚・段・冊目。開始位置が計算推定のH棚以降は exact=false
   function bookIdToPosition(bookId) {
     if (!Number.isInteger(bookId) || bookId < 0 || bookId >= BOOKS_PER_ROOM) return null;
-    const shelfIndex = Math.floor(bookId / SHELF_SIZE);
-    const within = bookId % SHELF_SIZE;
+    let shelfIndex = SHELF_STARTS.length - 1;
+    while (shelfIndex > 0 && bookId < SHELF_STARTS[shelfIndex]) shelfIndex--;
+    const within = bookId - SHELF_STARTS[shelfIndex];
     const row = Math.min(ROWS_PER_SHELF, Math.floor(within / ROW_SIZE) + 1);
     const pos = within - (row - 1) * ROW_SIZE + 1;
-    const exact = shelfIndex === 0 || bookId === SHELF_SIZE;
+    const exact = shelfIndex < FIRST_ESTIMATED_SHELF;
     const label = `${SHELF_LETTERS[shelfIndex]}棚 ${row}段 ${pos}冊目` + (exact ? "" : "（推定）");
     return { shelfIndex, shelf: SHELF_LETTERS[shelfIndex], row, pos, exact, label };
   }
@@ -363,7 +364,7 @@ const LibraryFinder = (() => {
     }
     const estimated = !main.exact || !neighbor.exact;
     const crossNote = estimated
-      ? "（B棚2冊目以降の棚・段・冊目は推定変換のため、実際の位置関係は未確認です）" : "";
+      ? "（H棚以降の開始位置は計算による推定です）" : "";
     let problem = null, suggestion = "";
     if (delta === 1 && !(main.shelfIndex === neighbor.shelfIndex && main.row === neighbor.row)) {
       problem = `右隣の指定ですが、基準位置 ${main.label}（bookId ${mainBookId}）は段の最後で、` +
@@ -386,33 +387,26 @@ const LibraryFinder = (() => {
       if (allowCross) warnings.push(`${problem}。段・棚をまたぐ指定としてそのまま構成します${crossNote}`);
       else errors.push(`${problem}。${suggestion}。段・棚をまたいでもよければ「段・棚をまたいでもよい」を有効にしてください${crossNote}`);
     } else if (estimated && [1, -1, ROW_SIZE, -ROW_SIZE].includes(delta)) {
-      warnings.push(`位置関係は推定変換で確認しています${crossNote}`);
+      warnings.push(`位置関係は、H棚以降の開始位置が計算推定である前提で確認しています`);
     }
     return { errors, warnings, main, neighbor, neighborBookId };
   }
 
   /* ランダムな基準位置の候補。
-     位置表示と隣接関係が正確に分かるA棚（判明範囲）の中で、方向に応じて
-     段・棚の端を超えない位置だけを候補にする。B棚以降は棚構成が推定で、
-     実際の段の端や位置表示がずれる可能性があるため、通常は選ばない。
-     bookId差分の直接指定でA棚内に収まる組が無い場合だけ、部屋全体で
-     両冊が範囲内に入る位置を候補にする（位置表示は推定になる） */
+     部屋全体（A〜L棚）から、方向に応じて段・棚の端を超えない位置だけを
+     候補にする。直接指定の差分（標準方向以外）は、両冊が部屋の範囲内に
+     入る位置が候補になる */
   function randomBaseCandidates(delta) {
     if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) >= BOOKS_PER_ROOM)
       return { candidates: [], scope: null };
     const candidates = [];
-    for (let bookId = 0; bookId < SHELF_SIZE; bookId++) {
+    for (let bookId = 0; bookId < BOOKS_PER_ROOM; bookId++) {
       const neighborBookId = bookId + delta;
-      if (neighborBookId < 0 || neighborBookId >= SHELF_SIZE) continue;
+      if (neighborBookId < 0 || neighborBookId >= BOOKS_PER_ROOM) continue;
       if (validatePairPosition(bookId, delta, false).errors.length === 0)
         candidates.push(bookId);
     }
-    if (candidates.length)
-      return { candidates, scope: "A棚（判明範囲）" };
-    const low = Math.max(0, -delta);
-    const high = Math.min(BOOKS_PER_ROOM - 1, BOOKS_PER_ROOM - 1 - delta);
-    for (let bookId = low; bookId <= high; bookId++) candidates.push(bookId);
-    return { candidates, scope: "部屋全体（位置表示は推定）" };
+    return { candidates, scope: "部屋全体（A〜L棚）" };
   }
 
   // 候補から1つ選ぶ。rngはテスト用に差し替え可能（0以上1未満を返す関数）
@@ -937,7 +931,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_SIZE, SHELF_LETTERS, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId };
+  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_STARTS, SHELF_LETTERS, baseStream, invalidChars, solve, effectiveOverlap, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -996,15 +990,14 @@ if (typeof document !== "undefined") {
     if (method === "auto")
       return "基準位置は自動で端に寄せます。場所を指定したい場合はbookId直接指定か棚・段・冊目を選んでください。";
     if (method === "random")
-      return "基準位置は実行のたびに、隣り合える範囲（段・棚の端を超えない位置）からランダムに選びます。" +
-        "位置表示が正確なA棚の判明範囲内から選ぶので、再実行すると場所が変わりえます。" +
-        "（bookId差分の直接指定でA棚に収まらない場合だけ部屋全体から選び、位置表示は推定になります）";
+      return "基準位置は実行のたびに、部屋全体（A〜L棚）の隣り合える範囲" +
+        "（段・棚の端を超えない位置）からランダムに選びます。再実行すると場所が変わりえます。";
     const base = readBasePosition(ids);
     if (base.errors.length) return base.errors.join(" ");
     const position = LibraryFinder.bookIdToPosition(base.bookId);
     const exactNote = position.exact
-      ? "判明範囲の変換です。"
-      : "B棚2冊目以降（C棚以降を含む）の変換は「各棚1305冊」と仮定した推定です。正確な場所はbookId直接指定が確実です。";
+      ? ""
+      : "H棚以降の開始位置は計算による推定です。";
     return `基準位置: ${position.label}（bookId ${base.bookId}）。${exactNote}`;
   }
 
@@ -1036,7 +1029,7 @@ if (typeof document !== "undefined") {
   function positionText(book) {
     if (!book || !book.position) return "";
     return `${book.position.label}（bookId ${book.bookId}）` +
-      (book.position.exact ? "" : " ※棚・段・冊目は推定変換です");
+      (book.position.exact ? "" : " ※H棚以降の開始位置は計算推定です");
   }
 
   function generate() {
