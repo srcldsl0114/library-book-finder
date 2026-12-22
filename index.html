@@ -88,17 +88,31 @@
 
   <fieldset>
     <legend><label style="display:inline; font-size:1rem; margin:0;">
-      <input type="checkbox" id="useNeighbor" checked> 隣の本の条件（同じ座標・bookId+1）</label></legend>
+      <input type="checkbox" id="useNeighbor" checked> 隣の本の条件（同じ座標の隣の本）</label></legend>
     <label>欲しい文字列
       <input type="text" id="neighborText" value="https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <div class="row">
+      <label>隣の方向<br>
+        <select id="composeDirection">
+          <option value="1" selected>右隣（bookId+1）</option>
+          <option value="-1">左隣（bookId-1）</option>
+          <option value="-130">上の本（bookId-130）</option>
+          <option value="130">下の本（bookId+130）</option>
+          <option value="custom">bookId差分を直接指定</option>
+        </select>
+      </label>
+      <label>bookId差分（直接指定時）<br>
+        <input type="number" id="composeDelta" value="1" step="1" disabled>
+      </label>
       <label>開始位置（0始まり）<br><input type="number" id="neighborPos" value="60" min="0" max="230"></label>
       <label>ページ番号<br><input type="number" id="neighborPage" value="1" min="1" max="410"></label>
       <label><br><input type="checkbox" id="allowCross"> 段・棚をまたいでもよい</label>
     </div>
-    <p class="hint">隣は基準位置の右隣（bookId+1）です。基準位置が段の最後だと右隣は次の段の1冊目になってしまうため、
-    通常はエラーにしてずらす提案を出します。段・棚をまたぐ配置でよければチェックしてください。</p>
+    <p class="hint">隣は基準位置から指定した方向の本です（右隣+1／左隣-1／上の本-130／下の本+130）。
+    ランダムな基準位置も、指定した方向で隣り合える範囲から選びます。
+    段や棚の端を超える方向指定は通常エラーにしてずらす提案を出します。
+    段・棚をまたぐ配置でよければチェックしてください。</p>
   </fieldset>
 
 
@@ -353,6 +367,17 @@ const LibraryFinder = (() => {
     return { shelfIndex, shelf: SHELF_LETTERS[shelfIndex], row, pos, exact, label };
   }
 
+  // bookId差分から方向の呼び名を出す（結果表示用）
+  function directionLabel(delta) {
+    switch (delta) {
+      case 1: return "右隣";
+      case -1: return "左隣";
+      case ROW_SIZE: return "下の本";
+      case -ROW_SIZE: return "上の本";
+      default: return `bookId差分${delta > 0 ? "+" : ""}${delta}の本`;
+    }
+  }
+
   /* 2冊の位置関係チェック。標準方向（右+1/左-1/下+130/上-130）では
      段や棚の端を超える指定をエラーにし、ずらす提案を出す。
      allowCross=true の場合は端をまたぐことを許可する（その旨は警告で示す）。
@@ -594,6 +619,8 @@ const LibraryFinder = (() => {
         wildcards: wildcardPositions(neighbor),
         bookId: input.bookId + delta,
         position: bookIdToPosition(input.bookId + delta),
+        delta,
+        directionLabel: directionLabel(delta),
       } : null,
     };
     return result;
@@ -1030,7 +1057,7 @@ const LibraryFinder = (() => {
     });
   }
 
-  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_STARTS, SHELF_LETTERS, MAX_LEADING_SPACES, baseStream, invalidChars, solve, effectiveOverlap, searchPlan, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId };
+  return { ALPHABET, WILDCARD, WINDOW, BOOKS_PER_ROOM, ROW_SIZE, SHELF_STARTS, SHELF_LETTERS, MAX_LEADING_SPACES, baseStream, invalidChars, solve, effectiveOverlap, searchPlan, expectedTrials, estimateSeconds, remainingSeconds, createSearch, searchStep, solveSearch, searchWorkerSource, digitsFromLowHash, checkLowHash, constructPair, positionToBookId, bookIdToPosition, validatePairPosition, randomBaseCandidates, randomBaseBookId, directionLabel };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -1061,13 +1088,22 @@ if (typeof document !== "undefined") {
   }
 
   // 基準位置の入力を読み取る。method: random / auto（探索のみ）/ bookId / shelf
-  // ランダムは実行のたびに選び直す（方向は構成モードが右隣+1固定、
-  // 探索モードは方向選択に従う）
+  // ランダムは実行のたびに選び直す。構成モード・探索モードとも、
+  // 指定した隣の方向で隣り合える範囲から選ぶ（構成モードで隣の条件が
+  // 無効な場合は方向が関係ないので部屋全体から選ぶ）
+  function baseDelta(ids) {
+    if (ids.method === "searchBaseMethod") return searchDelta();
+    return $("useNeighbor").checked ? composeDelta() : null;
+  }
   function readBasePosition(ids) {
     const method = $(ids.method).value;
     if (method === "auto") return { bookId: null, errors: [] };
     if (method === "random") {
-      const delta = ids.method === "searchBaseMethod" ? searchDelta() : 1;
+      const delta = baseDelta(ids);
+      if (delta === null) {
+        const bookId = Math.floor(Math.random() * LibraryFinder.BOOKS_PER_ROOM);
+        return { bookId, errors: [], random: true, scope: "部屋全体（A〜L棚）" };
+      }
       const picked = LibraryFinder.randomBaseBookId(delta);
       if (picked.errors.length) return { bookId: null, errors: picked.errors };
       return { bookId: picked.bookId, errors: [], random: true, scope: picked.scope };
@@ -1088,9 +1124,13 @@ if (typeof document !== "undefined") {
     const method = $(ids.method).value;
     if (method === "auto")
       return "基準位置は自動で端に寄せます。場所を指定したい場合はbookId直接指定か棚・段・冊目を選んでください。";
-    if (method === "random")
-      return "基準位置は実行のたびに、部屋全体（A〜L棚）の隣り合える範囲" +
-        "（段・棚の端を超えない位置）からランダムに選びます。再実行すると場所が変わりえます。";
+    if (method === "random") {
+      const delta = baseDelta(ids);
+      if (delta === null)
+        return "基準位置は実行のたびに、部屋全体（A〜L棚）からランダムに選びます。再実行すると場所が変わりえます。";
+      return `基準位置は実行のたびに、部屋全体（A〜L棚）のうち指定方向（${LibraryFinder.directionLabel(delta)}）で` +
+        "隣り合える範囲（段・棚の端を超えない位置）からランダムに選びます。再実行すると場所が変わりえます。";
+    }
     const base = readBasePosition(ids);
     if (base.errors.length) return base.errors.join(" ");
     const position = LibraryFinder.bookIdToPosition(base.bookId);
@@ -1125,10 +1165,25 @@ if (typeof document !== "undefined") {
     syncBaseControls(ids);
   }
 
+  function composeDelta() {
+    const v = $("composeDirection").value;
+    return v === "custom" ? num("composeDelta") : Number(v);
+  }
+  $("composeDirection").addEventListener("change", () => {
+    $("composeDelta").disabled = $("composeDirection").value !== "custom";
+    syncBaseControls(composeBaseIds);
+  });
+  $("composeDelta").addEventListener("input", () => syncBaseControls(composeBaseIds));
+  $("useNeighbor").addEventListener("change", () => syncBaseControls(composeBaseIds));
+
   function positionText(book) {
     if (!book || !book.position) return "";
     return `${book.position.label}（bookId ${book.bookId}）` +
       (book.position.exact ? "" : " ※H棚以降の開始位置は計算推定です");
+  }
+
+  function neighborPositionText(book) {
+    return `${book.directionLabel || "隣の本"}：${positionText(book)}`;
   }
 
   function generate() {
@@ -1137,6 +1192,7 @@ if (typeof document !== "undefined") {
       ? { errors: base.errors }
       : LibraryFinder.solve({
           bookId: base.bookId,
+          neighborDelta: composeDelta(),
           allowCross: $("allowCross").checked,
           main: { text: $("mainText").value, pos: num("mainPos"), page: num("mainPage") },
           neighbor: $("useNeighbor").checked
@@ -1165,7 +1221,7 @@ if (typeof document !== "undefined") {
     $("neighborResult").style.display = hasNeighbor ? "" : "none";
     $("neighborPreviewWrap").style.display = hasNeighbor ? "" : "none";
     if (hasNeighbor) {
-      $("neighborPosition").textContent = positionText(result.neighbor);
+      $("neighborPosition").textContent = neighborPositionText(result.neighbor);
       $("neighborUrl").textContent = result.neighbor.url;
       $("neighborUrl").href = result.neighbor.url;
       renderPreview($("neighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
@@ -1387,7 +1443,7 @@ if (typeof document !== "undefined") {
     $("searchMainPosition").textContent = positionText(result.main);
     $("searchMainUrl").textContent = result.main.url;
     $("searchMainUrl").href = result.main.url;
-    $("searchNeighborPosition").textContent = positionText(result.neighbor);
+    $("searchNeighborPosition").textContent = neighborPositionText(result.neighbor);
     $("searchNeighborUrl").textContent = result.neighbor.url;
     $("searchNeighborUrl").href = result.neighbor.url;
     $("searchCoords").textContent = `(${result.coords.join(", ")})`;
@@ -1407,7 +1463,7 @@ if (typeof document !== "undefined") {
     const result = LibraryFinder.solveSearch(searchState);
     showPairResult(result,
       `見つかりました（${trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
-      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）` +
+      `${LibraryFinder.directionLabel(searchState.input.delta)}、bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）` +
       (searchBaseWasRandom ? "\n基準位置はランダムに選びました。再実行すると場所が変わりえます。" : ""));
   }
 
@@ -1605,7 +1661,7 @@ if (typeof document !== "undefined") {
         return;
       }
       showPairResult(result,
-        `構成しました（隣の文字列は${result.neighborPos}文字目から` +
+        `構成しました（${result.neighbor.directionLabel}の文字列は${result.neighborPos}文字目から` +
         (placement === "independent" ? "、直前と直後に空白があり独立して見えます" : "") +
         `、bookId ${result.mainBookId} と ${result.neighborBookId}）` +
         (base.random ? `\n基準位置はランダムに選びました（${base.scope}）。再実行すると場所が変わりえます。` : ""));
