@@ -81,41 +81,45 @@
 <body>
 <main>
   <h1>欲しい本ファインダー</h1>
-  <p class="sub">図書館サイト（the-library.ls8h.com）で、決めた文字列が入った本と、その隣の本のURLを作ります。
-  真ん中＋右・左・上・下の5冊を同時に作る「4方向同時モード」もあります。
+  <p class="sub">図書館サイト（the-library.ls8h.com）で、<strong>1冊目に方向の手がかり</strong>（right / left / above / under など）が入り、
+  その方向の隣にある<strong>2冊目に探したい文字列</strong>が入る、2冊並んだ本のURLを作ります。
+  真ん中＋右・左・上・下の5冊を同時に作る「4方向同時モード」もあります（こちらは真ん中が方向の手がかりではなく、
+  4方向全部の本に探したい文字列を入れる形です）。
   指定できるのは<strong>1ページ目の冒頭231文字</strong>までです。</p>
   <ol class="steps">
-    <li>1. 文字列を入れる</li>
-    <li>2. 隣の方向を選ぶ</li>
-    <li>3. ボタンを押してURLをコピー</li>
+    <li>1. 1冊目に方向の手がかりを入れる</li>
+    <li>2. 隣の方向を選ぶ（手がかりと合わせる）</li>
+    <li>3. 2冊目に探したい文字列を入れてURLをコピー</li>
   </ol>
 
   <fieldset>
-    <legend>2冊並んだ本を作る</legend>
-    <p class="hint" style="margin-top:2px">まずは例からどうぞ。押すと入力欄に入ります（作るボタンはまだ押しません）。</p>
+    <legend>2冊並んだ本を作る（1冊目＝方向の手がかり、2冊目＝探したい文字列）</legend>
+    <p class="hint" style="margin-top:2px">まずは例からどうぞ。プリセットは「1冊目＝方向語、2冊目（その方向の隣）＝https」の組です。
+    押すと入力欄に入ります（作るボタンはまだ押しません）。</p>
     <div class="presets">
-      <button type="button" data-preset="right">right＋https</button>
-      <button type="button" data-preset="above">above＋https</button>
-      <button type="button" data-preset="under">under＋https</button>
-      <button type="button" data-preset="left">left＋https</button>
-      <button type="button" data-preset="first">両方1文字目から（探索）</button>
-      <button type="button" data-preset="wild">https:*****.com</button>
+      <button type="button" data-preset="right">1冊目 right → 右隣 https</button>
+      <button type="button" data-preset="above">1冊目 above → 上の本 https</button>
+      <button type="button" data-preset="under">1冊目 under → 下の本 https</button>
+      <button type="button" data-preset="left">1冊目 left → 左隣 https</button>
+      <button type="button" data-preset="first">1冊目 right・2冊目 https: を両方1文字目から（探索）</button>
+      <button type="button" data-preset="wild">1冊目 right → 右隣 https:*****.com</button>
     </div>
 
-    <label>1冊目の文字列
-      <input type="text" id="searchMainText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
+    <label>1冊目（方向の手がかり）
+      <input type="text" id="searchMainText" value="" placeholder="例: right（左なら left、上なら above、下なら under）" autocomplete="off" spellcheck="false">
     </label>
-    <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけ。大文字・数字・/・日本語は使えません。</p>
+    <p class="field-hint">2冊目がどちら側にあるかを示す言葉を入れます（右 right／左 left／上 above／下 under など）。
+    使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけ。大文字・数字・/・日本語は使えません。</p>
     <p class="field-error" id="searchMainTextError" role="alert"></p>
 
-    <label>隣の本の文字列
+    <label>2冊目・隣の本（探したい文字列）
       <input type="text" id="searchNeighborText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">URLなら https:example.com の形で。* を入れるとその位置は自由になります（例: https:*****.com）。</p>
     <p class="field-error" id="searchNeighborTextError" role="alert"></p>
 
     <div class="row">
-      <label>隣の方向<br>
+      <label>2冊目は1冊目のどちら側か（隣の方向）<br>
         <select id="searchDirection">
           <option value="1" selected>右隣</option>
           <option value="-1">左隣</option>
@@ -124,7 +128,7 @@
           <option value="custom">bookId差分を直接指定（詳細）</option>
         </select>
       </label>
-      <label>隣の文字列の置き方<br>
+      <label>2冊目の文字列の置き方<br>
         <select id="searchPlacement">
           <option value="independent" selected>独立して見えればよい（前後に空白・1行目以内）</option>
           <option value="firstLine">1行目以内にあればよい</option>
@@ -132,7 +136,7 @@
           <option value="position">開始位置を指定する</option>
         </select>
       </label>
-      <label>隣の開始位置（位置指定時）<br>
+      <label>2冊目の開始位置（位置指定時）<br>
         <input type="number" id="searchNeighborPos" value="60" min="0" max="230" disabled>
       </label>
     </div>
@@ -145,14 +149,14 @@
     <p class="hint" id="searchProgress" aria-live="polite" style="white-space:pre-wrap"></p>
 
     <div id="searchResult" style="display:none">
-      <h2>1冊目のURL</h2>
+      <h2>1冊目（方向の手がかり）のURL</h2>
       <p class="hint" id="searchMainPosition"></p>
       <div class="urlbox"><a id="searchMainUrl" href="#" target="_blank" rel="noopener"></a></div>
       <div class="url-actions">
         <button class="small" type="button" data-copy="searchMainUrl">コピー</button>
         <a id="searchMainOpen" href="#" target="_blank" rel="noopener">実サイトで開く</a>
       </div>
-      <h2>隣の本のURL</h2>
+      <h2>2冊目・隣の本（探したい文字列）のURL</h2>
       <p class="hint" id="searchNeighborPosition"></p>
       <div class="urlbox"><a id="searchNeighborUrl" href="#" target="_blank" rel="noopener"></a></div>
       <div class="url-actions">
@@ -164,9 +168,9 @@
         <summary>座標とプレビュー</summary>
         <h2>座標</h2>
         <p class="coords" id="searchCoords"></p>
-        <h2>プレビュー（1冊目・冒頭231文字）</h2>
+        <h2>プレビュー（1冊目・方向の手がかり／冒頭231文字）</h2>
         <div class="preview" id="searchMainPreview"></div>
-        <h2>プレビュー（隣の本・冒頭231文字）</h2>
+        <h2>プレビュー（2冊目・探したい文字列／冒頭231文字）</h2>
         <div class="preview" id="searchNeighborPreview"></div>
         <p class="hint">黄色が指定した文字列、水色は * の位置に実際に生成された文字です。</p>
       </details>
@@ -183,7 +187,7 @@
         <label class="check"><input type="checkbox" id="searchAllowCross"> 段・棚をまたいでもよい</label>
       </div>
       <div class="row">
-        <label>基準位置（1冊目の場所）<br>
+        <label>基準位置（1冊目＝方向の手がかりの場所）<br>
           <select id="searchBaseMethod">
             <option value="random" selected>ランダム（隣り合える範囲でどこでも）</option>
             <option value="auto">自動（端に寄せる）</option>
@@ -219,38 +223,39 @@
   </fieldset>
 
   <fieldset>
-    <legend>4方向同時モード（真ん中＋右・左・上・下）</legend>
-    <p class="hint" style="margin-top:2px">真ん中の本と、その右隣・左隣・上の本・下の本の計5冊を同時に作ります。
+    <legend>4方向同時モード（真ん中＋右・左・上・下の全部に探したい文字列）</legend>
+    <p class="hint" style="margin-top:2px">こちらは上の2冊モードと違い、<strong>真ん中が方向の手がかりではありません</strong>。
+    真ん中の本と、その右隣・左隣・上の本・下の本の計5冊を同時に作り、4方向全部の本に探したい文字列を入れます。
     各文字列は前後に空白を置いて独立して見える形にし、位置をずらして重ならないように置くので、探索なしで即構成します。
     合計が1行目（80文字）に収まれば1行目以内に、収まらなければ冒頭231文字の範囲に置きます。</p>
 
     <div class="presets">
-      <button type="button" id="fourPreset">例を入れる（隣4冊に https:example.com）</button>
+      <button type="button" id="fourPreset">例を入れる（4方向全部の本に探したい文字列 https:example.com）</button>
     </div>
 
-    <label>真ん中の本の文字列（空でもOK）
-      <input type="text" id="fourCenterText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
+    <label>真ん中の本の文字列（方向の手がかりではない／空でもOK）
+      <input type="text" id="fourCenterText" value="" placeholder="例: 任意の文字列（空でもOK）" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけです。</p>
     <p class="field-error" id="fourCenterTextError" role="alert"></p>
 
-    <label>右隣の文字列
+    <label>右隣の本（探したい文字列）
       <input type="text" id="fourRightText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourRightTextError" role="alert"></p>
-    <label>左隣の文字列
+    <label>左隣の本（探したい文字列）
       <input type="text" id="fourLeftText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourLeftTextError" role="alert"></p>
-    <label>上の本の文字列
+    <label>上の本（探したい文字列）
       <input type="text" id="fourAboveText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="fourAboveTextError" role="alert"></p>
-    <label>下の本の文字列
+    <label>下の本（探したい文字列）
       <input type="text" id="fourBelowText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-hint">URLなら https:example.com の形で。* を入れるとその位置は自由になります（例: https:*****.com）。
-    隣の文字列も空にできます（その本には条件を付けません）。</p>
+    4方向の探したい文字列も空にできます（その本には条件を付けません）。</p>
     <p class="field-error" id="fourBelowTextError" role="alert"></p>
 
     <details>
@@ -310,9 +315,9 @@
   <details>
     <summary>詳細：開始位置・ページまで細かく指定して作る（構成モード）</summary>
     <fieldset>
-      <legend>本の条件</legend>
-      <label>欲しい文字列
-        <input type="text" id="mainText" value="" placeholder="例: right" autocomplete="off" spellcheck="false">
+      <legend>1冊目（方向の手がかり）の条件</legend>
+      <label>1冊目（方向の手がかり）
+        <input type="text" id="mainText" value="" placeholder="例: right（左なら left、上なら above、下なら under）" autocomplete="off" spellcheck="false">
       </label>
       <p class="field-hint">使えるのは a–z と . , : と空白、それと *（どの文字でもいい）だけです。</p>
       <p class="field-error" id="mainTextError" role="alert"></p>
@@ -321,7 +326,7 @@
         <label>ページ番号<br><input type="number" id="mainPage" value="1" min="1" max="410"></label>
       </div>
       <div class="row">
-        <label>基準位置（1冊目の場所）の指定方法<br>
+        <label>基準位置（1冊目＝方向の手がかりの場所）の指定方法<br>
           <select id="baseMethod">
             <option value="random">ランダム（隣り合える範囲でどこでも）</option>
             <option value="bookId" selected>bookId直接指定</option>
@@ -347,14 +352,14 @@
 
     <fieldset>
       <legend><label class="check" style="display:inline; font-size:1rem; margin:0;">
-        <input type="checkbox" id="useNeighbor" checked> 隣の本の条件（同じ座標の隣の本）</label></legend>
-      <label>欲しい文字列
+        <input type="checkbox" id="useNeighbor" checked> 2冊目・隣の本の条件（同じ座標で、指定方向の隣にある本）</label></legend>
+      <label>2冊目・隣の本（探したい文字列）
         <input type="text" id="neighborText" value="" placeholder="例: https:example.com" autocomplete="off" spellcheck="false">
       </label>
       <p class="field-hint">URLなら https:example.com の形で。* はどの文字でもいい、という意味です。</p>
       <p class="field-error" id="neighborTextError" role="alert"></p>
       <div class="row">
-        <label>隣の方向<br>
+        <label>2冊目は1冊目のどちら側か（隣の方向）<br>
           <select id="composeDirection">
             <option value="1" selected>右隣（bookId+1）</option>
             <option value="-1">左隣（bookId-1）</option>
@@ -370,19 +375,19 @@
         <label>ページ番号<br><input type="number" id="neighborPage" value="1" min="1" max="410"></label>
         <label class="check"><input type="checkbox" id="allowCross"> 段・棚をまたいでもよい</label>
       </div>
-      <p class="hint">隣は基準位置から指定した方向の本です。段や棚の端を超える方向指定は通常エラーにしてずらす提案を出します。
+      <p class="hint">2冊目は、1冊目の基準位置から指定した方向にある隣の本です。段や棚の端を超える方向指定は通常エラーにしてずらす提案を出します。
       文字列の直後には区切りの空白を自動で1つ入れます（231文字に収まる場合）。</p>
     </fieldset>
 
     <div class="presets">
       <button type="button" id="composeProofPreset">実証例を入れる（tonarinohonwohirake＋隣の60文字目に https:example.com）</button>
     </div>
-    <p class="hint">文字列を入れてから「本のURLを作る」を押してください。隣の条件が要らない場合は、上のチェックを外してください。</p>
+    <p class="hint">1冊目に方向の手がかり、2冊目に探したい文字列を入れてから「本のURLを作る」を押してください。2冊目の条件が要らない場合は、上のチェックを外してください。</p>
     <button id="generate" type="button" class="primary">本のURLを作る</button>
     <div id="error" role="alert"></div>
 
     <section id="result">
-      <h2>本のURL</h2>
+      <h2>1冊目（方向の手がかり）のURL</h2>
       <p class="hint" id="mainPosition"></p>
       <div class="urlbox"><a id="mainUrl" href="#" target="_blank" rel="noopener"></a></div>
       <div class="url-actions">
@@ -391,7 +396,7 @@
       </div>
 
       <div id="neighborResult">
-        <h2>隣の本のURL</h2>
+        <h2>2冊目・隣の本（探したい文字列）のURL</h2>
         <p class="hint" id="neighborPosition"></p>
         <div class="urlbox"><a id="neighborUrl" href="#" target="_blank" rel="noopener"></a></div>
         <div class="url-actions">
@@ -404,11 +409,11 @@
       <h2>座標</h2>
       <p class="coords" id="coords"></p>
 
-      <h2>プレビュー（本・1ページ目冒頭231文字）</h2>
+      <h2>プレビュー（1冊目・方向の手がかり／1ページ目冒頭231文字）</h2>
       <div class="preview" id="mainPreview"></div>
 
       <div id="neighborPreviewWrap">
-        <h2>プレビュー（隣の本・1ページ目冒頭231文字）</h2>
+        <h2>プレビュー（2冊目・探したい文字列／1ページ目冒頭231文字）</h2>
         <div class="preview" id="neighborPreview"></div>
       </div>
       <p class="hint">黄色が指定した文字列、水色は * の位置に実際に生成された文字です。</p>
@@ -650,16 +655,16 @@ const LibraryFinder = (() => {
     const errors = [];
     if (!Number.isInteger(input.bookId) || input.bookId < 0 || input.bookId >= BOOKS_PER_ROOM)
       errors.push(`bookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
-    if (!input.main.text) errors.push("本の条件: 欲しい文字列を入れてください");
+    if (!input.main.text) errors.push("1冊目（方向の手がかり）: 文字列を入れてください");
     const delta = input.neighborDelta === undefined ? 1 : input.neighborDelta;
     if (!Number.isInteger(delta) || delta === 0)
       errors.push("bookId差分は0でない整数にしてください");
-    const main = prepareCondition(input.main, "本の条件", input.exactText);
+    const main = prepareCondition(input.main, "1冊目（方向の手がかり）の条件", input.exactText);
     errors.push(...main.errors);
     let neighbor = null;
     const warnings = [];
     if (input.neighbor && input.neighbor.text) {
-      neighbor = prepareCondition(input.neighbor, "隣の本の条件", input.exactText);
+      neighbor = prepareCondition(input.neighbor, "2冊目・隣の本（探したい文字列）の条件", input.exactText);
       errors.push(...neighbor.errors);
       if (Number.isInteger(input.bookId) && Number.isInteger(delta) && delta !== 0) {
         const pair = validatePairPosition(input.bookId, delta, !!input.allowCross);
@@ -687,9 +692,9 @@ const LibraryFinder = (() => {
             if (best === null || Math.abs(p - neighbor.pos) < Math.abs(best - neighbor.pos)) best = p;
           }
         }
-        if (best !== null) suggestion = `\n  提案: 隣の本の開始位置を ${best} にずらすと重なりません`;
+        if (best !== null) suggestion = `\n  提案: 2冊目・隣の本の開始位置を ${best} にずらすと重なりません`;
       }
-      return { errors: [`条件が衝突しています（位置 ${positions} で、本と隣の本が同じ座標桁に違う値を要求しています）。開始位置をずらしてください${suggestion}`] };
+      return { errors: [`条件が衝突しています（位置 ${positions} で、1冊目と2冊目が同じ座標桁に違う値を要求しています）。開始位置をずらしてください${suggestion}`] };
     }
 
     return {
@@ -1508,14 +1513,14 @@ if (typeof document !== "undefined") {
 
   function generate() {
     const missing = [];
-    if (!$("mainText").value) missing.push("本の「欲しい文字列」");
+    if (!$("mainText").value) missing.push("「1冊目（方向の手がかり）」");
     if ($("useNeighbor").checked && !$("neighborText").value)
-      missing.push("隣の本の「欲しい文字列」");
+      missing.push("「2冊目・隣の本（探したい文字列）」");
     if (missing.length) {
       const errorEl = $("error");
       errorEl.textContent = missing.join("と") + "を入れてください。" +
-        "例: 本に right、隣の本に https:example.com。" +
-        "隣の条件が要らない場合は「隣の本の条件」のチェックを外してください。" +
+        "例: 1冊目（方向の手がかり）に right、2冊目（探したい文字列）に https:example.com。" +
+        "2冊目の条件が要らない場合は「2冊目・隣の本の条件」のチェックを外してください。" +
         "実証例は「実証例を入れる」ボタンから入れられます。";
       errorEl.style.display = "block";
       $("result").style.display = "none";
@@ -1699,16 +1704,16 @@ if (typeof document !== "undefined") {
     if (!$("searchMainText").value || !$("searchNeighborText").value) {
       $("searchExpect").innerHTML =
         '<span class="badge search">入力待ち</span><strong>文字列を入れてください</strong>' +
-        '<span class="detail">1冊目と隣の本の両方に文字列が必要です。例: 1冊目 right、隣 https:example.com。上のプリセットからも入れられます。</span>';
+        '<span class="detail">1冊目（方向の手がかり）と2冊目・隣の本（探したい文字列）の両方が必要です。例: 1冊目 right、2冊目 https:example.com。上のプリセットからも入れられます。</span>';
       return;
     }
     if (placement !== "first") {
       const detail = placement === "independent"
-        ? "隣の文字列の直前と直後に空白を置き、1行目（80文字）以内で独立して見える形で即構成します。"
+        ? "2冊目の探したい文字列の直前と直後に空白を置き、1行目（80文字）以内で独立して見える形で即構成します。"
         : placement === "firstLine"
-          ? "隣の文字列を1行目（80文字）以内の重ならない位置に置いて、探索なしで即構成します" +
+          ? "2冊目の探したい文字列を1行目（80文字）以内の重ならない位置に置いて、探索なしで即構成します" +
             ($("searchAllowLeadingSpace").checked ? "（直前の空白を保証します）。" : "。")
-          : "隣の文字列を指定位置に置いて、探索なしで即構成します" +
+          : "2冊目の探したい文字列を指定位置に置いて、探索なしで即構成します" +
             ($("searchAllowLeadingSpace").checked ? "（直前に空白を置きます）。" : "。");
       $("searchExpect").innerHTML =
         '<span class="badge">即構成</span><strong>推定 約0秒</strong>' +
@@ -2000,13 +2005,13 @@ if (typeof document !== "undefined") {
 
   $("searchStart").addEventListener("click", async () => {
     const missing = [];
-    if (!$("searchMainText").value) missing.push("「1冊目の文字列」");
-    if (!$("searchNeighborText").value) missing.push("「隣の本の文字列」");
+    if (!$("searchMainText").value) missing.push("「1冊目（方向の手がかり）」");
+    if (!$("searchNeighborText").value) missing.push("「2冊目・隣の本（探したい文字列）」");
     if (missing.length) {
       $("searchResult").style.display = "none";
       $("searchProgress").textContent = missing.join("と") + "を入れてください。" +
-        "例: 1冊目に right、隣の本に https:example.com。" +
-        "上のプリセット（right＋https など）を押すと例が入ります。";
+        "例: 1冊目（方向の手がかり）に right、2冊目・隣の本（探したい文字列）に https:example.com。" +
+        "上のプリセット（1冊目 right → 右隣 https など）を押すと例が入ります。";
       ($("searchMainText").value ? $("searchNeighborText") : $("searchMainText")).focus();
       return;
     }
@@ -2033,7 +2038,7 @@ if (typeof document !== "undefined") {
         return;
       }
       showPairResult(result,
-        `構成しました（${result.neighbor.directionLabel}の文字列は${result.neighborPos}文字目から` +
+        `構成しました（2冊目・${result.neighbor.directionLabel}の探したい文字列は${result.neighborPos}文字目から` +
         (placement === "independent" ? "、直前と直後に空白があり独立して見えます" : "") +
         `、bookId ${result.mainBookId} と ${result.neighborBookId}）` +
         (base.random ? `\n基準位置はランダムに選びました（${base.scope}）。再実行すると場所が変わりえます。` : ""));
@@ -2093,7 +2098,7 @@ if (typeof document !== "undefined") {
     previewsEl.textContent = "";
     for (const book of result.books) {
       const heading = document.createElement("h2");
-      heading.textContent = book.key === "center" ? "真ん中の本のURL" : `${book.directionLabel}のURL`;
+      heading.textContent = book.key === "center" ? "真ん中の本のURL（方向の手がかりではない）" : `${book.directionLabel}の本のURL（探したい文字列）`;
       const position = document.createElement("p");
       position.className = "hint";
       position.textContent = (book.key === "center" ? "" : `${book.directionLabel}：`) +
@@ -2126,7 +2131,7 @@ if (typeof document !== "undefined") {
 
       const previewHeading = document.createElement("h2");
       previewHeading.textContent =
-        `プレビュー（${book.key === "center" ? "真ん中" : book.directionLabel}・冒頭231文字）`;
+        `プレビュー（${book.key === "center" ? "真ん中" : book.directionLabel + "・探したい文字列"}／冒頭231文字）`;
       const preview = document.createElement("div");
       preview.className = "preview";
       renderPreview(preview, book.preview, book.span, book.wildcards);
@@ -2150,8 +2155,8 @@ if (typeof document !== "undefined") {
       $("fourResult").style.display = "none";
       $("fourProgress").textContent =
         "文字列を1つ以上入れてください。真ん中は空でも大丈夫です。" +
-        "例: 右隣・左隣・上の本・下の本に https:example.com。" +
-        "「例を入れる」ボタンを押すと隣4冊に例が入ります。";
+        "例: 右隣・左隣・上の本・下の本（4方向全部）に探したい文字列 https:example.com。" +
+        "「例を入れる」ボタンを押すと4方向全部の本に例が入ります。";
       $("fourRightText").focus();
       return;
     }
@@ -2204,7 +2209,7 @@ if (typeof document !== "undefined") {
       syncBaseControls(searchBaseIds);
       updateSearchExpect();
       $("searchProgress").textContent =
-        "例を入力しました。内容を確認して「" + $("searchStart").textContent + "」を押してください。";
+        "例を入力しました（1冊目＝方向の手がかり、2冊目＝探したい文字列）。内容を確認して「" + $("searchStart").textContent + "」を押してください。";
       $("searchMainText").focus();
     });
   });
@@ -2214,7 +2219,7 @@ if (typeof document !== "undefined") {
       $(id).value = "https:example.com";
     validateTextFields();
     $("fourProgress").textContent =
-      "例を入力しました（真ん中は空のままです）。内容を確認して「5冊のURLを作る」を押してください。";
+      "例を入力しました（真ん中は空のまま、4方向全部の本に探したい文字列が入っています）。内容を確認して「5冊のURLを作る」を押してください。";
     $("fourCenterText").focus();
   });
 
@@ -2236,15 +2241,15 @@ if (typeof document !== "undefined") {
   });
 
   const TEXT_FIELDS = [
-    ["searchMainText", "searchMainTextError", "1冊目の文字列"],
-    ["searchNeighborText", "searchNeighborTextError", "隣の本の文字列"],
-    ["mainText", "mainTextError", "本の文字列"],
-    ["neighborText", "neighborTextError", "隣の本の文字列"],
+    ["searchMainText", "searchMainTextError", "1冊目（方向の手がかり）"],
+    ["searchNeighborText", "searchNeighborTextError", "2冊目・隣の本（探したい文字列）"],
+    ["mainText", "mainTextError", "1冊目（方向の手がかり）"],
+    ["neighborText", "neighborTextError", "2冊目・隣の本（探したい文字列）"],
     ["fourCenterText", "fourCenterTextError", "真ん中の本の文字列"],
-    ["fourRightText", "fourRightTextError", "右隣の文字列"],
-    ["fourLeftText", "fourLeftTextError", "左隣の文字列"],
-    ["fourAboveText", "fourAboveTextError", "上の本の文字列"],
-    ["fourBelowText", "fourBelowTextError", "下の本の文字列"],
+    ["fourRightText", "fourRightTextError", "右隣の本（探したい文字列）"],
+    ["fourLeftText", "fourLeftTextError", "左隣の本（探したい文字列）"],
+    ["fourAboveText", "fourAboveTextError", "上の本（探したい文字列）"],
+    ["fourBelowText", "fourBelowTextError", "下の本（探したい文字列）"],
   ];
   function validateTextField(id, errorId, label) {
     const el = $(id), errorEl = $(errorId);
