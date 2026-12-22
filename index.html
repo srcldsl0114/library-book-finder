@@ -89,16 +89,16 @@
   <fieldset>
     <legend>2冊並んだ本</legend>
     <div class="presets">
-      <button type="button" data-preset="right">look right → https</button>
-      <button type="button" data-preset="above">look above → https</button>
-      <button type="button" data-preset="under">look under → https</button>
-      <button type="button" data-preset="left">look left → https</button>
+      <button type="button" data-preset="right">right book → https</button>
+      <button type="button" data-preset="above">book above → https</button>
+      <button type="button" data-preset="under">book under → https</button>
+      <button type="button" data-preset="left">left book → https</button>
       <button type="button" data-preset="first">両方1文字目から（探索）</button>
       <button type="button" data-preset="wild">https:*****.com</button>
     </div>
 
     <label>1冊目（誘導）
-      <input type="text" id="searchMainText" value="" placeholder="look right / look left / look above / look under" autocomplete="off" spellcheck="false">
+      <input type="text" id="searchMainText" value="" placeholder="right book / left book / book above / book under" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="searchMainTextError" role="alert"></p>
 
@@ -288,7 +288,7 @@
     <fieldset>
       <legend>本</legend>
       <label>文字列
-        <input type="text" id="mainText" value="" placeholder="look right / https:example.com" autocomplete="off" spellcheck="false">
+        <input type="text" id="mainText" value="" placeholder="right book / https:example.com" autocomplete="off" spellcheck="false">
       </label>
       <p class="field-hint">使える文字: a–z . , : 空白 *（自由）</p>
       <p class="field-error" id="mainTextError" role="alert"></p>
@@ -1185,7 +1185,7 @@ const LibraryFinder = (() => {
 
   /* ===== 4パターン一括生成 =====
      本命の文字列は全部同じで、場所が全く違う独立した4組を作る。
-     誘導 look right の右隣 / look left の左隣 / look under の下 / look above の上に本命。
+     誘導 right book の右隣 / left book の左隣 / book under の下 / book above の上に本命。
      貼るのは誘導のURLで、4組とも座標も基準位置も互いに重ならず、
      近くもならないようにする（ランダムで重なったら選び直す）。
      配置は即構成のもの（independent / firstLine / position）だけを受け付け、
@@ -1197,10 +1197,10 @@ const LibraryFinder = (() => {
      する。場所が同じになる旨を note で返す。端を超える組は
      その組だけエラーになる） */
   const PATTERN_DIRECTIONS = [
-    { key: "right", word: "look right", delta: 1, label: "右隣" },
-    { key: "left", word: "look left", delta: -1, label: "左隣" },
-    { key: "under", word: "look under", delta: ROW_SIZE, label: "下の本" },
-    { key: "above", word: "look above", delta: -ROW_SIZE, label: "上の本" },
+    { key: "right", word: "right book", delta: 1, label: "右隣" },
+    { key: "left", word: "left book", delta: -1, label: "左隣" },
+    { key: "under", word: "book under", delta: ROW_SIZE, label: "下の本" },
+    { key: "above", word: "book above", delta: -ROW_SIZE, label: "上の本" },
   ];
 
   // 4パターン全部を「1文字目から」で探索した場合の期待試行回数の合計
@@ -2187,8 +2187,8 @@ if (typeof document !== "undefined") {
   });
 
   /* ===== 4パターン一括生成UI =====
-     2冊目の本命の文字列を共通にし、look right→右隣 / look left→左隣 /
-     look above→上の本 / look under→下の本 の4組を並べて表示する。
+     2冊目の本命の文字列を共通にし、right book→右隣 / left book→左隣 /
+     book above→上の本 / book under→下の本 の4組を並べて表示する。
      配置が「1文字目から（探索）」の場合は4パターン分の探索になるため、
      推定合計を示して確認し、即構成の「独立して見えればよい」で生成する
      （探索を4回回すより速く、見比べる目的には十分なため）。
@@ -2453,12 +2453,12 @@ if (typeof document !== "undefined") {
 
   /* ===== プリセットと入力欄ごとの検証表示 ===== */
   const PRESETS = {
-    right: { main: "look right", neighbor: "https:example.com", direction: "1", placement: "independent" },
-    above: { main: "look above", neighbor: "https:example.com", direction: "-130", placement: "independent" },
-    under: { main: "look under", neighbor: "https:example.com", direction: "130", placement: "independent" },
-    left: { main: "look left", neighbor: "https:example.com", direction: "-1", placement: "independent" },
-    first: { main: "look right", neighbor: "https:", direction: "1", placement: "first" },
-    wild: { main: "look right", neighbor: "https:*****.com", direction: "1", placement: "independent" },
+    right: { main: "right book", neighbor: "https:example.com", direction: "1", placement: "independent" },
+    above: { main: "book above", neighbor: "https:example.com", direction: "-130", placement: "independent" },
+    under: { main: "book under", neighbor: "https:example.com", direction: "130", placement: "independent" },
+    left: { main: "left book", neighbor: "https:example.com", direction: "-1", placement: "independent" },
+    first: { main: "right book", neighbor: "https:", direction: "1", placement: "first" },
+    wild: { main: "right book", neighbor: "https:*****.com", direction: "1", placement: "independent" },
   };
   document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
