@@ -18,6 +18,8 @@
     background: transparent; color: inherit; box-sizing: border-box;
   }
   input[type="text"] { width: 100%; font-family: ui-monospace, monospace; }
+  select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid #8888;
+           background: transparent; color: inherit; }
   input[type="number"] { width: 110px; }
   .row { display: flex; gap: 18px; flex-wrap: wrap; }
   .hint { font-size: .84rem; opacity: .75; }
@@ -65,6 +67,53 @@
     <div class="row">
       <label>開始位置（0始まり）<br><input type="number" id="neighborPos" value="60" min="0" max="230"></label>
       <label>ページ番号<br><input type="number" id="neighborPage" value="1" min="1" max="410"></label>
+    </div>
+  </fieldset>
+
+
+  <fieldset>
+    <legend>探索モード（2冊とも1文字目から決めた文字で始まる場所を探す）</legend>
+    <label>1冊目の開始文字列
+      <input type="text" id="searchMainText" value="tonarinohonwohirake" autocomplete="off" spellcheck="false">
+    </label>
+    <label>隣の本の開始文字列
+      <input type="text" id="searchNeighborText" value="https:" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <label>隣の方向<br>
+        <select id="searchDirection">
+          <option value="1" selected>右隣（bookId+1）</option>
+          <option value="-1">左隣（bookId-1）</option>
+          <option value="custom">bookId差分を直接指定</option>
+        </select>
+      </label>
+      <label>bookId差分（直接指定時）<br>
+        <input type="number" id="searchDelta" value="1" step="1" disabled>
+      </label>
+    </div>
+    <p class="hint">右隣（+1）は実サイトで「1冊目／2冊目」の隣同士を確認済み。左隣（-1）はその逆向きです。
+    上・下の本がbookId差分いくつかは未解明のため、差分が分かったら直接指定で使ってください。
+    文字列は入力した通りに1文字目から一致させます（区切り空白は自動で足しません）。
+    重なる文字数が多いほど探索は難しくなります。</p>
+    <p class="hint" id="searchExpect"></p>
+    <div class="row">
+      <button id="searchStart" type="button">探索する</button>
+      <button id="searchStop" type="button" disabled>停止</button>
+    </div>
+    <p class="hint" id="searchProgress" aria-live="polite"></p>
+    <div id="searchResult" style="display:none">
+      <h2>1冊目のURL</h2>
+      <div class="urlbox"><a id="searchMainUrl" href="#" target="_blank" rel="noopener"></a></div>
+      <button class="small" type="button" data-copy="searchMainUrl">コピー</button>
+      <h2>隣の本のURL</h2>
+      <div class="urlbox"><a id="searchNeighborUrl" href="#" target="_blank" rel="noopener"></a></div>
+      <button class="small" type="button" data-copy="searchNeighborUrl">コピー</button>
+      <h2>座標</h2>
+      <p class="coords" id="searchCoords"></p>
+      <h2>プレビュー（1冊目・冒頭231文字）</h2>
+      <div class="preview" id="searchMainPreview"></div>
+      <h2>プレビュー（隣の本・冒頭231文字）</h2>
+      <div class="preview" id="searchNeighborPreview"></div>
     </div>
   </fieldset>
 
@@ -132,15 +181,20 @@ const LibraryFinder = (() => {
     return (n ^ (n >>> 14)) >>> 0;
   }
 
-  // bookId・ページ・座標下位4桁（ここでは0固定）から素の本文（文字番号列）を出す
-  function baseStream(bookId, pageNo, count) {
+  // bookId・ページ・座標下位4桁（lowDigits: 軸0→1→2、各軸30進LSB順の12桁。
+  // 省略時は全て0）から素の本文（文字番号列）を出す
+  function seedHash(bookId, lowDigits) {
     const seedDigits = [];
     let seed = bookId * 36 * 180 * 216;
     for (let i = 0; i < 7; i++) { seedDigits.push(seed % 30); seed = Math.floor(seed / 30); }
-    for (let i = 0; i < 12; i++) seedDigits.push(0); // 各軸の下位4桁
+    for (let i = 0; i < 12; i++) seedDigits.push(lowDigits ? lowDigits[i] : 0);
     let h = 0;
     for (const d of seedDigits) h = (Math.imul(h, 31) + d) >>> 0;
-    let state = (h | 0) ^ Math.imul(pageNo, 13171);
+    return h;
+  }
+
+  function baseStream(bookId, pageNo, count, lowDigits) {
+    let state = (seedHash(bookId, lowDigits) | 0) ^ Math.imul(pageNo, 13171);
     const out = new Array(count);
     for (let i = 0; i < count; i++) {
       state = (state + 1831565813) | 0;
@@ -154,7 +208,7 @@ const LibraryFinder = (() => {
   }
 
   // 条件1件を検証し、区切り空白を足した実効文字列を返す
-  function prepareCondition(cond, label) {
+  function prepareCondition(cond, label, exact) {
     const errors = [];
     const bad = invalidChars(cond.text);
     if (bad.length) {
@@ -169,7 +223,7 @@ const LibraryFinder = (() => {
     else if (cond.page !== 1)
       errors.push(`${label}: 指定できるのは1ページ目だけです（座標の桁が届くのは冒頭${WINDOW}文字までで、2ページ目以降は指定できません）。ページを1にしてください`);
     let effective = cond.text;
-    if (effective && !effective.endsWith(" ") && cond.pos + effective.length < WINDOW) effective += " ";
+    if (!exact && effective && !effective.endsWith(" ") && cond.pos + effective.length < WINDOW) effective += " ";
     if (cond.pos + effective.length > WINDOW)
       errors.push(`${label}: 開始位置${cond.pos}＋${effective.length}文字が冒頭${WINDOW}文字を超えています。位置を前にずらすか文字列を短くしてください`);
     return { ...cond, effective, errors };
@@ -181,14 +235,18 @@ const LibraryFinder = (() => {
     if (!Number.isInteger(input.bookId) || input.bookId < 0 || input.bookId >= BOOKS_PER_ROOM)
       errors.push(`bookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
     if (!input.main.text) errors.push("本の条件: 欲しい文字列を入れてください");
-    const main = prepareCondition(input.main, "本の条件");
+    const delta = input.neighborDelta === undefined ? 1 : input.neighborDelta;
+    if (!Number.isInteger(delta) || delta === 0)
+      errors.push("bookId差分は0でない整数にしてください");
+    const main = prepareCondition(input.main, "本の条件", input.exactText);
     errors.push(...main.errors);
     let neighbor = null;
     if (input.neighbor && input.neighbor.text) {
-      neighbor = prepareCondition(input.neighbor, "隣の本の条件");
+      neighbor = prepareCondition(input.neighbor, "隣の本の条件", input.exactText);
       errors.push(...neighbor.errors);
-      if (input.bookId + 1 >= BOOKS_PER_ROOM)
-        errors.push(`bookId ${input.bookId} の隣（bookId+1）が範囲外です。bookIdを${BOOKS_PER_ROOM - 2}以下にしてください`);
+      const nb = input.bookId + delta;
+      if (Number.isInteger(delta) && (nb < 0 || nb >= BOOKS_PER_ROOM))
+        errors.push(`隣のbookId（${input.bookId}${delta >= 0 ? "+" : ""}${delta}=${nb}）が範囲外です`);
     }
     if (errors.length) return { errors };
 
@@ -198,10 +256,10 @@ const LibraryFinder = (() => {
     const conflicts = [];
     const conditions = [
       { ...main, bookId: input.bookId, label: "本" },
-      ...(neighbor ? [{ ...neighbor, bookId: input.bookId + 1, label: "隣の本" }] : []),
+      ...(neighbor ? [{ ...neighbor, bookId: input.bookId + delta, label: "隣の本" }] : []),
     ];
     for (const cond of conditions) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW);
+      const base = baseStream(cond.bookId, cond.page, WINDOW, input.lowDigits);
       [...cond.effective].forEach((ch, i) => {
         const pos = cond.pos + i;
         const digit = (ALPHABET.indexOf(ch) - base[pos] + 30) % 30;
@@ -238,9 +296,14 @@ const LibraryFinder = (() => {
         if (req) high += BigInt(req.digit) * place;
         place *= 30n;
       }
-      const e = high * BigInt(COORD_BASE); // 下位4桁は0
+      let low = 0n, lowPlace = 1n;
+      for (let k = 0; k < 4; k++) {
+        low += BigInt(input.lowDigits ? input.lowDigits[axis * 4 + k] : 0) * lowPlace;
+        lowPlace *= 30n;
+      }
+      const e = high * BigInt(COORD_BASE) + low;
       encoded.push(e);
-      coords.push(e / 2n); // eは偶数なので座標は正
+      coords.push(e % 2n === 0n ? e / 2n : -(e + 1n) / 2n); // zigzag復号
     }
 
     function bookCode(bookId, pageNo) {
@@ -263,7 +326,7 @@ const LibraryFinder = (() => {
     }
 
     function preview(cond) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW);
+      const base = baseStream(cond.bookId, cond.page, WINDOW, input.lowDigits);
       const chars = base.map((v, pos) => {
         const req = required.get(pos);
         return ALPHABET[(v + (req ? req.digit : 0)) % 30];
@@ -280,7 +343,7 @@ const LibraryFinder = (() => {
         span: [main.pos, main.pos + main.effective.length],
       },
       neighbor: neighbor ? {
-        url: `${BASE_URL}/book/${bookCode(input.bookId + 1, neighbor.page)}`,
+        url: `${BASE_URL}/book/${bookCode(input.bookId + delta, neighbor.page)}`,
         preview: preview(conditions[1]),
         span: [neighbor.pos, neighbor.pos + neighbor.effective.length],
       } : null,
@@ -288,7 +351,114 @@ const LibraryFinder = (() => {
     return result;
   }
 
-  return { ALPHABET, WINDOW, baseStream, invalidChars, solve };
+
+  /* ===== 探索モード =====
+     2冊とも1文字目から指定文字列で始まる座標を探す。
+     同じ座標では座標桁の加算が両冊共通なので、重なる位置では
+     「2冊の素の文字列の差 = 欲しい文字列同士の差 (mod 30)」が必要。
+     素の文字列は座標下位4桁（12桁）で変わるので、その12桁を列挙して
+     条件を満たすものを探す。期待試行回数は 30^(重なり文字数)。
+  */
+  function expectedTrials(mainText, neighborText) {
+    return 30 ** Math.min(mainText.length, neighborText.length);
+  }
+
+  function validateSearch(input) {
+    const errors = [];
+    for (const [text, label] of [[input.mainText, "1冊目の開始文字列"], [input.neighborText, "隣の本の開始文字列"]]) {
+      if (!text) errors.push(`${label}を入れてください`);
+      const bad = invalidChars(text || "");
+      if (bad.length) errors.push(`${label}: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}（使えるのは a-z と . , : と空白だけです）`);
+      if (text && text.length > WINDOW) errors.push(`${label}: 冒頭${WINDOW}文字を超えています`);
+    }
+    if (!Number.isInteger(input.delta) || input.delta === 0)
+      errors.push("bookId差分は0でない整数にしてください");
+    else if (Math.abs(input.delta) >= BOOKS_PER_ROOM)
+      errors.push(`bookId差分の絶対値は${BOOKS_PER_ROOM - 1}以下にしてください`);
+    return errors;
+  }
+
+  // 探索状態を作る。mainBookIdは差分から自動で決める（両冊が範囲内に入る端）
+  function createSearch(input) {
+    const errors = validateSearch(input);
+    if (errors.length) return { errors };
+    const mainBookId = input.delta > 0 ? 0 : -input.delta;
+    const neighborBookId = mainBookId + input.delta;
+    const overlap = Math.min(input.mainText.length, input.neighborText.length);
+    const wantDiff = [];
+    for (let i = 0; i < overlap; i++)
+      wantDiff.push((ALPHABET.indexOf(input.neighborText[i]) - ALPHABET.indexOf(input.mainText[i]) + 30) % 30);
+    // 種ハッシュ = book由来部分 + Σ lowDigits[i] * 31^(11-i)
+    const pow31 = new Array(12);
+    pow31[11] = 1;
+    for (let i = 10; i >= 0; i--) pow31[i] = Math.imul(pow31[i + 1], 31);
+    function hashBase(bookId) {
+      let seed = bookId * 36 * 180 * 216;
+      const digits = [];
+      for (let i = 0; i < 7; i++) { digits.push(seed % 30); seed = Math.floor(seed / 30); }
+      let h = 0;
+      for (const d of digits) h = (Math.imul(h, 31) + d) >>> 0;
+      for (let i = 0; i < 12; i++) h = Math.imul(h, 31) >>> 0;
+      return h | 0;
+    }
+    return {
+      errors: [], input, mainBookId, neighborBookId, overlap, wantDiff, pow31,
+      baseMain: hashBase(mainBookId), baseNeighbor: hashBase(neighborBookId),
+      digits: new Array(12).fill(0), lowHash: 0, trials: 0, done: false, found: null,
+    };
+  }
+
+  // 最大 maxTrials 回まで進める。見つかれば state.found に lowDigits が入る
+  function searchStep(state, maxTrials) {
+    const pageXor = Math.imul(1, 13171);
+    let n = 0;
+    while (n < maxTrials && !state.done) {
+      n++; state.trials++;
+      let sMain = (state.baseMain + state.lowHash) ^ pageXor;
+      let sNeigh = (state.baseNeighbor + state.lowHash) ^ pageXor;
+      let ok = true;
+      for (let i = 0; i < state.overlap; i++) {
+        sMain = (sMain + 1831565813) | 0;
+        sNeigh = (sNeigh + 1831565813) | 0;
+        const a = Math.floor((mix32(sMain) / 4294967296) * 30);
+        const b = Math.floor((mix32(sNeigh) / 4294967296) * 30);
+        if ((b - a + 30) % 30 !== state.wantDiff[i]) { ok = false; break; }
+      }
+      if (ok) {
+        state.found = [...state.digits];
+        state.done = true;
+        break;
+      }
+      // 12桁の30進オドメータを進め、lowHashを差分更新する
+      let pos = 11;
+      while (pos >= 0) {
+        if (state.digits[pos] < 29) {
+          state.digits[pos]++;
+          state.lowHash = (state.lowHash + state.pow31[pos]) | 0;
+          break;
+        }
+        state.lowHash = (state.lowHash - 29 * state.pow31[pos]) | 0;
+        state.digits[pos] = 0;
+        pos--;
+      }
+      if (pos < 0) state.done = true; // 全探索終了（見つからなかった）
+    }
+    return state;
+  }
+
+  // 見つかった lowDigits から両冊のURL等を構成する
+  function solveSearch(state) {
+    return solve({
+      bookId: state.mainBookId,
+      neighborDelta: state.input.delta,
+      lowDigits: state.found,
+      exactText: true,
+      main: { text: state.input.mainText, pos: 0, page: 1 },
+      neighbor: { text: state.input.neighborText, pos: 0, page: 1 },
+    });
+  }
+
+  return { ALPHABET, WINDOW, baseStream, invalidChars, solve, expectedTrials, createSearch, searchStep, solveSearch };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
@@ -346,6 +516,96 @@ if (typeof document !== "undefined") {
       setTimeout(() => { btn.textContent = "コピー"; }, 1200);
     });
   });
+
+  /* ===== 探索モードUI ===== */
+  let searchState = null, searchTimer = null, searchStartedAt = 0;
+
+  function searchDelta() {
+    const v = $("searchDirection").value;
+    return v === "custom" ? num("searchDelta") : Number(v);
+  }
+  function updateSearchExpect() {
+    const a = $("searchMainText").value, b = $("searchNeighborText").value;
+    const overlap = Math.min(a.length, b.length);
+    const expected = LibraryFinder.expectedTrials(a, b);
+    $("searchExpect").textContent = overlap
+      ? `重なり${overlap}文字 → 期待試行回数は約${expected.toLocaleString()}回` +
+        (overlap >= 7 ? "（かなり時間がかかります）" : "")
+      : "";
+  }
+  ["searchMainText", "searchNeighborText"].forEach((id) =>
+    $(id).addEventListener("input", updateSearchExpect));
+  $("searchDirection").addEventListener("change", () => {
+    $("searchDelta").disabled = $("searchDirection").value !== "custom";
+  });
+  updateSearchExpect();
+
+  function stopSearch(message) {
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    $("searchStart").disabled = false;
+    $("searchStop").disabled = true;
+    if (message) $("searchProgress").textContent = message;
+  }
+
+  function searchChunk() {
+    const deadline = performance.now() + 12; // ブラウザを固めないよう細切れに実行
+    while (performance.now() < deadline && !searchState.done)
+      LibraryFinder.searchStep(searchState, 200000);
+    const sec = (performance.now() - searchStartedAt) / 1000;
+    $("searchProgress").textContent =
+      `探索中… ${searchState.trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒` +
+      (sec > 0.5 ? `（約${Math.round(searchState.trials / sec / 1e6 * 10) / 10}M回/秒）` : "");
+    if (!searchState.done) { searchTimer = setTimeout(searchChunk, 0); return; }
+    if (!searchState.found) {
+      stopSearch(`見つかりませんでした（${searchState.trials.toLocaleString()}回試行で全探索終了）`);
+      return;
+    }
+    const result = LibraryFinder.solveSearch(searchState);
+    stopSearch(`見つかりました（${searchState.trials.toLocaleString()}回試行 / ${sec.toFixed(1)}秒、` +
+      `bookId ${searchState.mainBookId} と ${searchState.neighborBookId}）`);
+    if (result.errors.length) {
+      $("searchProgress").textContent += "\n" + result.errors.join("\n");
+      return;
+    }
+    $("searchResult").style.display = "block";
+    $("searchMainUrl").textContent = result.main.url;
+    $("searchMainUrl").href = result.main.url;
+    $("searchNeighborUrl").textContent = result.neighbor.url;
+    $("searchNeighborUrl").href = result.neighbor.url;
+    $("searchCoords").textContent = `(${result.coords.join(", ")})`;
+    renderPreview($("searchMainPreview"), result.main.preview, result.main.span);
+    renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span);
+  }
+
+  $("searchStart").addEventListener("click", () => {
+    const input = {
+      mainText: $("searchMainText").value,
+      neighborText: $("searchNeighborText").value,
+      delta: searchDelta(),
+    };
+    searchState = LibraryFinder.createSearch(input);
+    if (searchState.errors.length) {
+      $("searchProgress").textContent = searchState.errors.join("\n");
+      return;
+    }
+    const overlap = Math.min(input.mainText.length, input.neighborText.length);
+    if (overlap >= 7) {
+      const expected = LibraryFinder.expectedTrials(input.mainText, input.neighborText);
+      if (!confirm(`重なりが${overlap}文字で、期待試行回数は約${expected.toLocaleString()}回です。かなり時間がかかりますが探索しますか？`))
+        return;
+    }
+    $("searchResult").style.display = "none";
+    $("searchStart").disabled = true;
+    $("searchStop").disabled = false;
+    searchStartedAt = performance.now();
+    searchChunk();
+  });
+  $("searchStop").addEventListener("click", () => {
+    if (searchState) searchState.done = true;
+    stopSearch(`停止しました（${searchState ? searchState.trials.toLocaleString() : 0}回試行）`);
+  });
+
   generate(); // 初期値で即生成
 }
 </script>

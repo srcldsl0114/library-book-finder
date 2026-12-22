@@ -8,11 +8,11 @@
 
 `index.html` をブラウザで開くだけで動きます（GitHub Pages でも公開予定）。
 
-- 本の条件: 欲しい文字列・開始位置・ページ・bookId
-- 隣の本の条件（任意）: 同じ座標で bookId+1 の本に欲しい文字列・開始位置・ページ
+- 構成モード: 本の条件（欲しい文字列・開始位置・ページ・bookId）と、任意で隣の本の条件（同じ座標で bookId+1 の本に欲しい文字列・開始位置・ページ）を指定してURLを構成
+- 探索モード: 1冊目と隣の本の開始文字列と方向（右隣 bookId+1／左隣 bookId-1／bookId差分の直接指定）を指定すると、両冊とも1文字目からその文字列で始まる座標を探索
 - 出力: 本／隣の本のURL、座標、冒頭231文字のプレビュー
 
-初期値は、冒頭が `tonarinohonwohirake` の本と、その隣に `https:example.com` がある本です。
+構成モードの初期値は、冒頭が `tonarinohonwohirake` の本と、その隣に `https:example.com` がある本です。探索モードの初期値は `tonarinohonwohirake` ＋ `https:`（右隣）です。
 
 ## 制限
 
