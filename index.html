@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>欲しい本ファインダー（図書館URL構成ツール）</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px 16px 48px; line-height: 1.6; }
+  main { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  .sub { opacity: .75; margin-top: 0; font-size: .92rem; }
+  fieldset { border: 1px solid #8886; border-radius: 10px; margin: 16px 0; padding: 12px 16px 16px; }
+  legend { font-weight: 700; padding: 0 6px; }
+  label { display: block; font-size: .88rem; margin-top: 10px; }
+  input[type="text"], input[type="number"] {
+    font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid #8888;
+    background: transparent; color: inherit; box-sizing: border-box;
+  }
+  input[type="text"] { width: 100%; font-family: ui-monospace, monospace; }
+  input[type="number"] { width: 110px; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; }
+  .hint { font-size: .84rem; opacity: .75; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid #8888;
+           background: #4a6cf722; color: inherit; cursor: pointer; }
+  button:hover { background: #4a6cf744; }
+  .small { padding: 2px 10px; font-size: .84rem; }
+  #error { display: none; border: 1px solid #d33a; background: #d332; border-radius: 10px;
+           padding: 10px 14px; margin: 16px 0; white-space: pre-wrap; }
+  #result { display: none; margin-top: 20px; }
+  .urlbox { word-break: break-all; font-family: ui-monospace, monospace; font-size: .86rem;
+            border: 1px solid #8886; border-radius: 8px; padding: 8px 10px; margin: 6px 0 12px; }
+  .preview { font-family: ui-monospace, monospace; font-size: .92rem; white-space: pre-wrap;
+             word-break: break-all; border: 1px solid #8886; border-radius: 8px; padding: 10px 12px; }
+  .preview mark { background: #ffd54d; color: #111; border-radius: 3px; padding: 0 1px; }
+  @media (prefers-color-scheme: dark) { .preview mark { background: #b58900; color: #fff; } }
+  .coords { font-family: ui-monospace, monospace; font-size: .82rem; word-break: break-all; }
+  h2 { font-size: 1.05rem; margin: 22px 0 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>欲しい本ファインダー</h1>
+  <p class="sub">図書館サイト（the-library.ls8h.com）で、指定した文字列が指定位置に来る本のURLを逆算して作ります。
+  座標の高位桁が本文冒頭に埋め込まれる仕組みを使うため、指定できるのは<strong>1ページ目の冒頭231文字</strong>までです。</p>
+
+  <fieldset>
+    <legend>本の条件</legend>
+    <label>欲しい文字列
+      <input type="text" id="mainText" value="tonarinohonwohirake" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <label>開始位置（0始まり）<br><input type="number" id="mainPos" value="0" min="0" max="230"></label>
+      <label>ページ番号<br><input type="number" id="mainPage" value="1" min="1" max="410"></label>
+      <label>bookId（0〜15624）<br><input type="number" id="bookId" value="0" min="0" max="15624"></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend><label style="display:inline; font-size:1rem; margin:0;">
+      <input type="checkbox" id="useNeighbor" checked> 隣の本の条件（同じ座標・bookId+1）</label></legend>
+    <label>欲しい文字列
+      <input type="text" id="neighborText" value="https:example.com" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <label>開始位置（0始まり）<br><input type="number" id="neighborPos" value="60" min="0" max="230"></label>
+      <label>ページ番号<br><input type="number" id="neighborPage" value="1" min="1" max="410"></label>
+    </div>
+  </fieldset>
+
+  <p class="hint">使える文字は <code>a–z</code> と <code>.</code> <code>,</code> <code>:</code> と空白の30種類だけです
+  （大文字・数字・<code>/</code>・日本語は使えません。URLなら <code>https:example.com</code> の形で）。
+  文字列の直後には区切りの空白を自動で1つ入れます（231文字に収まる場合）。</p>
+
+  <button id="generate" type="button">本のURLを作る</button>
+
+  <div id="error" role="alert"></div>
+
+  <section id="result">
+    <h2>本のURL</h2>
+    <div class="urlbox"><a id="mainUrl" href="#" target="_blank" rel="noopener"></a></div>
+    <button class="small" type="button" data-copy="mainUrl">コピー</button>
+
+    <div id="neighborResult">
+      <h2>隣の本のURL</h2>
+      <div class="urlbox"><a id="neighborUrl" href="#" target="_blank" rel="noopener"></a></div>
+      <button class="small" type="button" data-copy="neighborUrl">コピー</button>
+    </div>
+
+    <h2>座標</h2>
+    <p class="coords" id="coords"></p>
+
+    <h2>プレビュー（本・1ページ目冒頭231文字）</h2>
+    <div class="preview" id="mainPreview"></div>
+
+    <div id="neighborPreviewWrap">
+      <h2>プレビュー（隣の本・1ページ目冒頭231文字）</h2>
+      <div class="preview" id="neighborPreview"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ===== ロジック（NodeでテストできるようDOMから分離） =====
+   仕組み:
+   - 文字集合は30種。1ページ3200文字、410ページ、1室15625冊。
+   - 素の本文は、bookId由来の7桁＋各軸座標（zigzag）の下位4桁（30進）
+     計19桁を種にした32ビット疑似乱数（mulberry32系）で決まる。
+     ページ番号は種にXORされる。
+   - 各軸座標の第5桁以降の30進桁が、位置 axis, axis+3, axis+6, ... の
+     文字に mod 30 で加算される。位置pの文字は軸 p%3 の第 floor(p/3) 桁
+     （座標全体では第 4+floor(p/3) 桁）で決まるので、p<231 の範囲は
+     座標を選ぶことで自由に指定できる。2ページ目以降は必要な桁が
+     座標のバイト長上限（各軸50バイト）を超えるため指定できない。
+   - 本コードは base64url: header[64+軸0バイト数, 軸1, 軸2] +
+     各軸zigzag座標リトルエンディアン + index(bookId*410+page-1) 3バイト大端。
+   ここでは座標の下位4桁を0に固定し、条件から必要な高位桁だけを決める。
+*/
+const LibraryFinder = (() => {
+  const ALPHABET = "abcdefghijklmnopqrstuvwxyz.,: ";
+  const BOOKS_PER_ROOM = 15625;
+  const CHARS_PER_PAGE = 3200;
+  const PAGES = 410;
+  const WINDOW = 231;              // 指定できる冒頭文字数
+  const COORD_BASE = 30 ** 4;      // 下位4桁
+  const BASE_URL = "https://the-library.ls8h.com";
+
+  function mix32(n) {
+    n = Math.imul(n ^ (n >>> 15), n | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return (n ^ (n >>> 14)) >>> 0;
+  }
+
+  // bookId・ページ・座標下位4桁（ここでは0固定）から素の本文（文字番号列）を出す
+  function baseStream(bookId, pageNo, count) {
+    const seedDigits = [];
+    let seed = bookId * 36 * 180 * 216;
+    for (let i = 0; i < 7; i++) { seedDigits.push(seed % 30); seed = Math.floor(seed / 30); }
+    for (let i = 0; i < 12; i++) seedDigits.push(0); // 各軸の下位4桁
+    let h = 0;
+    for (const d of seedDigits) h = (Math.imul(h, 31) + d) >>> 0;
+    let state = (h | 0) ^ Math.imul(pageNo, 13171);
+    const out = new Array(count);
+    for (let i = 0; i < count; i++) {
+      state = (state + 1831565813) | 0;
+      out[i] = Math.floor((mix32(state) / 4294967296) * 30);
+    }
+    return out;
+  }
+
+  function invalidChars(text) {
+    return [...new Set([...text].filter((c) => !ALPHABET.includes(c)))];
+  }
+
+  // 条件1件を検証し、区切り空白を足した実効文字列を返す
+  function prepareCondition(cond, label) {
+    const errors = [];
+    const bad = invalidChars(cond.text);
+    if (bad.length) {
+      errors.push(`${label}: 使えない文字が入っています: ${bad.map((c) => JSON.stringify(c)).join(" ")}` +
+        `\n  使えるのは a-z と . , : と空白だけです` +
+        (bad.some((c) => /[A-Z]/.test(c)) ? "（大文字は小文字にしてください）" : "") +
+        (bad.includes("/") ? "（/ は使えないので https:example.com の形にしてください）" : ""));
+    }
+    if (!Number.isInteger(cond.pos) || cond.pos < 0) errors.push(`${label}: 開始位置は0以上の整数にしてください`);
+    if (!Number.isInteger(cond.page) || cond.page < 1 || cond.page > PAGES)
+      errors.push(`${label}: ページ番号は1〜${PAGES}にしてください`);
+    else if (cond.page !== 1)
+      errors.push(`${label}: 指定できるのは1ページ目だけです（座標の桁が届くのは冒頭${WINDOW}文字までで、2ページ目以降は指定できません）。ページを1にしてください`);
+    let effective = cond.text;
+    if (effective && !effective.endsWith(" ") && cond.pos + effective.length < WINDOW) effective += " ";
+    if (cond.pos + effective.length > WINDOW)
+      errors.push(`${label}: 開始位置${cond.pos}＋${effective.length}文字が冒頭${WINDOW}文字を超えています。位置を前にずらすか文字列を短くしてください`);
+    return { ...cond, effective, errors };
+  }
+
+  // 条件群から座標・URL・プレビューを構成する。衝突時は {errors} を返す
+  function solve(input) {
+    const errors = [];
+    if (!Number.isInteger(input.bookId) || input.bookId < 0 || input.bookId >= BOOKS_PER_ROOM)
+      errors.push(`bookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
+    if (!input.main.text) errors.push("本の条件: 欲しい文字列を入れてください");
+    const main = prepareCondition(input.main, "本の条件");
+    errors.push(...main.errors);
+    let neighbor = null;
+    if (input.neighbor && input.neighbor.text) {
+      neighbor = prepareCondition(input.neighbor, "隣の本の条件");
+      errors.push(...neighbor.errors);
+      if (input.bookId + 1 >= BOOKS_PER_ROOM)
+        errors.push(`bookId ${input.bookId} の隣（bookId+1）が範囲外です。bookIdを${BOOKS_PER_ROOM - 2}以下にしてください`);
+    }
+    if (errors.length) return { errors };
+
+    // 位置p → 必要な座標桁 (desired - base) mod 30。同じ位置への要求が
+    // 食い違えば衝突（位置と座標桁は1対1に対応する）
+    const required = new Map(); // pos -> {digit, from}
+    const conflicts = [];
+    const conditions = [
+      { ...main, bookId: input.bookId, label: "本" },
+      ...(neighbor ? [{ ...neighbor, bookId: input.bookId + 1, label: "隣の本" }] : []),
+    ];
+    for (const cond of conditions) {
+      const base = baseStream(cond.bookId, cond.page, WINDOW);
+      [...cond.effective].forEach((ch, i) => {
+        const pos = cond.pos + i;
+        const digit = (ALPHABET.indexOf(ch) - base[pos] + 30) % 30;
+        const prev = required.get(pos);
+        if (prev && prev.digit !== digit) conflicts.push({ pos, a: prev.from, b: cond.label });
+        else required.set(pos, { digit, from: cond.label });
+      });
+    }
+    if (conflicts.length) {
+      const positions = conflicts.map((c) => c.pos).join(", ");
+      let suggestion = "";
+      if (neighbor) {
+        // 隣の条件をずらして重なりを避ける最寄りの開始位置を探す
+        const mainEnd = main.pos + main.effective.length;
+        const len = neighbor.effective.length;
+        let best = null;
+        for (let p = 0; p + len <= WINDOW; p++) {
+          if (p + len <= main.pos || p >= mainEnd) {
+            if (best === null || Math.abs(p - neighbor.pos) < Math.abs(best - neighbor.pos)) best = p;
+          }
+        }
+        if (best !== null) suggestion = `\n  提案: 隣の本の開始位置を ${best} にずらすと重なりません`;
+      }
+      return { errors: [`条件が衝突しています（位置 ${positions} で、本と隣の本が同じ座標桁に違う値を要求しています）。開始位置をずらしてください${suggestion}`] };
+    }
+
+    // 座標を組み立てる: 軸aの高位桁列 q[k]（位置 3k+a の要求、無ければ0）
+    const coords = [];
+    const encoded = []; // zigzag済み座標（BigInt）
+    for (let axis = 0; axis < 3; axis++) {
+      let high = 0n, place = 1n;
+      for (let k = 0; 3 * k + axis < WINDOW; k++) {
+        const req = required.get(3 * k + axis);
+        if (req) high += BigInt(req.digit) * place;
+        place *= 30n;
+      }
+      const e = high * BigInt(COORD_BASE); // 下位4桁は0
+      encoded.push(e);
+      coords.push(e / 2n); // eは偶数なので座標は正
+    }
+
+    function bookCode(bookId, pageNo) {
+      const axisBytes = encoded.map((e) => {
+        const bytes = [];
+        let v = e;
+        while (v > 0n) { bytes.push(Number(v & 0xffn)); v >>= 8n; }
+        return bytes;
+      });
+      const index = bookId * PAGES + pageNo - 1;
+      const raw = [64 + axisBytes[0].length, axisBytes[1].length, axisBytes[2].length,
+        ...axisBytes[0], ...axisBytes[1], ...axisBytes[2],
+        (index >> 16) & 0xff, (index >> 8) & 0xff, index & 0xff];
+      let bin = "";
+      for (const b of raw) bin += String.fromCharCode(b);
+      const b64 = typeof btoa === "function"
+        ? btoa(bin)
+        : Buffer.from(raw).toString("base64");
+      return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    function preview(cond) {
+      const base = baseStream(cond.bookId, cond.page, WINDOW);
+      const chars = base.map((v, pos) => {
+        const req = required.get(pos);
+        return ALPHABET[(v + (req ? req.digit : 0)) % 30];
+      });
+      return chars.join("");
+    }
+
+    const result = {
+      errors: [],
+      coords: coords.map(String),
+      main: {
+        url: `${BASE_URL}/book/${bookCode(input.bookId, main.page)}`,
+        preview: preview(conditions[0]),
+        span: [main.pos, main.pos + main.effective.length],
+      },
+      neighbor: neighbor ? {
+        url: `${BASE_URL}/book/${bookCode(input.bookId + 1, neighbor.page)}`,
+        preview: preview(conditions[1]),
+        span: [neighbor.pos, neighbor.pos + neighbor.effective.length],
+      } : null,
+    };
+    return result;
+  }
+
+  return { ALPHABET, WINDOW, baseStream, invalidChars, solve };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = LibraryFinder;
+
+/* ===== UI ===== */
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const num = (id) => Number($(id).value);
+
+  function renderPreview(el, text, span) {
+    el.textContent = "";
+    const [s, e] = span;
+    el.append(document.createTextNode(text.slice(0, s)));
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(s, e);
+    el.append(mark, document.createTextNode(text.slice(e)));
+  }
+
+  function generate() {
+    const result = LibraryFinder.solve({
+      bookId: num("bookId"),
+      main: { text: $("mainText").value, pos: num("mainPos"), page: num("mainPage") },
+      neighbor: $("useNeighbor").checked
+        ? { text: $("neighborText").value, pos: num("neighborPos"), page: num("neighborPage") }
+        : null,
+    });
+    const errorEl = $("error"), resultEl = $("result");
+    if (result.errors.length) {
+      errorEl.textContent = result.errors.join("\n");
+      errorEl.style.display = "block";
+      resultEl.style.display = "none";
+      return;
+    }
+    errorEl.style.display = "none";
+    resultEl.style.display = "block";
+    $("mainUrl").textContent = result.main.url;
+    $("mainUrl").href = result.main.url;
+    renderPreview($("mainPreview"), result.main.preview, result.main.span);
+    $("coords").textContent = `(${result.coords.join(", ")})`;
+    const hasNeighbor = !!result.neighbor;
+    $("neighborResult").style.display = hasNeighbor ? "" : "none";
+    $("neighborPreviewWrap").style.display = hasNeighbor ? "" : "none";
+    if (hasNeighbor) {
+      $("neighborUrl").textContent = result.neighbor.url;
+      $("neighborUrl").href = result.neighbor.url;
+      renderPreview($("neighborPreview"), result.neighbor.preview, result.neighbor.span);
+    }
+  }
+
+  $("generate").addEventListener("click", generate);
+  document.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText($(btn.dataset.copy).textContent);
+      btn.textContent = "コピーした";
+      setTimeout(() => { btn.textContent = "コピー"; }, 1200);
+    });
+  });
+  generate(); // 初期値で即生成
+}
+</script>
+</body>
+</html>
