@@ -93,12 +93,13 @@
       <button type="button" data-preset="above">book above → https</button>
       <button type="button" data-preset="under">book under → https</button>
       <button type="button" data-preset="left">left book → https</button>
+      <button type="button" data-preset="downstairs">downstairs → https</button>
       <button type="button" data-preset="first">両方1文字目から（探索）</button>
       <button type="button" data-preset="wild">https:*****.com</button>
     </div>
 
     <label>1冊目（誘導）
-      <input type="text" id="searchMainText" value="" placeholder="right book / left book / book above / book under" autocomplete="off" spellcheck="false">
+      <input type="text" id="searchMainText" value="" placeholder="right book / left book / book above / book under / downstairs" autocomplete="off" spellcheck="false">
     </label>
     <p class="field-error" id="searchMainTextError" role="alert"></p>
 
@@ -115,6 +116,7 @@
           <option value="-1">左隣</option>
           <option value="-130">上の本</option>
           <option value="130">下の本</option>
+          <option value="floor-down">下の階</option>
           <option value="custom">差分を指定</option>
         </select>
       </label>
@@ -337,6 +339,7 @@
             <option value="-1">左隣</option>
             <option value="-130">上の本</option>
             <option value="130">下の本</option>
+            <option value="floor-down">下の階</option>
             <option value="custom">差分を指定</option>
           </select>
         </label>
@@ -513,6 +516,7 @@ const LibraryFinder = (() => {
       case -1: return "左隣";
       case ROW_SIZE: return "下の本";
       case -ROW_SIZE: return "上の本";
+      case 0: return "下の階";
       default: return `bookId差分${delta > 0 ? "+" : ""}${delta}の本`;
     }
   }
@@ -627,9 +631,21 @@ const LibraryFinder = (() => {
     if (!Number.isInteger(input.bookId) || input.bookId < 0 || input.bookId >= BOOKS_PER_ROOM)
       errors.push(`bookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
     if (!input.main.text) errors.push("1冊目（誘導）: 文字列を入れてください");
-    const delta = input.neighborDelta === undefined ? 1 : input.neighborDelta;
-    if (!Number.isInteger(delta) || delta === 0)
+    const floorDown = !!input.floorDown;
+    const delta = floorDown ? 0 :
+      (input.neighborDelta === undefined ? 1 : input.neighborDelta);
+    if (!floorDown && (!Number.isInteger(delta) || delta === 0))
       errors.push("bookId差分は0でない整数にしてください");
+    // 下の階: 同じbookIdで3つ目の座標が1減る。zigzagでは座標が正のとき
+    // 符号化値が2減るので、下位桁の軸2先頭桁を偶数かつ2以上に固定する
+    let lowDigits = input.lowDigits;
+    if (floorDown && !lowDigits) {
+      lowDigits = new Array(12).fill(0);
+      lowDigits[8] = 10;
+    }
+    if (floorDown && lowDigits &&
+        (!Number.isInteger(lowDigits[8]) || lowDigits[8] < 2 || lowDigits[8] % 2 !== 0))
+      errors.push("下の階の座標条件を満たせません（軸2の下位桁が不正です）");
     const main = prepareCondition(input.main, "1冊目（誘導）の条件", input.exactText);
     errors.push(...main.errors);
     let neighbor = null;
@@ -637,7 +653,7 @@ const LibraryFinder = (() => {
     if (input.neighbor && input.neighbor.text) {
       neighbor = prepareCondition(input.neighbor, "2冊目・隣の本（本命）の条件", input.exactText);
       errors.push(...neighbor.errors);
-      if (Number.isInteger(input.bookId) && Number.isInteger(delta) && delta !== 0) {
+      if (!floorDown && Number.isInteger(input.bookId) && Number.isInteger(delta) && delta !== 0) {
         const pair = validatePairPosition(input.bookId, delta, !!input.allowCross);
         errors.push(...pair.errors);
         warnings.push(...pair.warnings);
@@ -645,11 +661,17 @@ const LibraryFinder = (() => {
     }
     if (errors.length) return { errors, warnings };
 
+    const neighborLowDigits = floorDown && lowDigits
+      ? lowDigits.map((d, i) => i === 8 ? d - 2 : d) : lowDigits;
     const conditions = [
-      { ...main, bookId: input.bookId, label: "本" },
-      ...(neighbor ? [{ ...neighbor, bookId: input.bookId + delta, label: "隣の本" }] : []),
+      { ...main, bookId: input.bookId, label: "本", lowDigits },
+      ...(neighbor ? [{
+        ...neighbor, bookId: input.bookId + delta, label: "隣の本",
+        lowDigits: neighborLowDigits,
+        encodedAxis2Delta: floorDown ? -2 : 0,
+      }] : []),
     ];
-    const built = buildBooks(conditions, input.lowDigits);
+    const built = buildBooks(conditions, lowDigits);
     if (built.conflicts.length) {
       const positions = built.conflicts.map((c) => c.pos).join(", ");
       let suggestion = "";
@@ -676,6 +698,7 @@ const LibraryFinder = (() => {
       neighbor: neighbor
         ? { ...built.books[1], delta, directionLabel: directionLabel(delta) }
         : null,
+      neighborCoords: neighbor ? built.books[1].coords : null,
     };
   }
 
@@ -688,7 +711,8 @@ const LibraryFinder = (() => {
     const required = new Map(); // pos -> {digit, from}
     const conflicts = [];
     for (const cond of conditions) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW, lowDigits);
+      const base = baseStream(cond.bookId, cond.page, WINDOW,
+        cond.lowDigits !== undefined ? cond.lowDigits : lowDigits);
       [...cond.effective].forEach((ch, i) => {
         if (ch === WILDCARD) return; // どの文字でもいい位置は座標桁を拘束しない
         const pos = cond.pos + i;
@@ -720,14 +744,16 @@ const LibraryFinder = (() => {
       coords.push(e % 2n === 0n ? e / 2n : -(e + 1n) / 2n); // zigzag復号
     }
 
-    function bookCode(bookId, pageNo) {
-      const axisBytes = encoded.map((e) => {
+    function bookCode(cond) {
+      const enc = encoded.slice();
+      if (cond.encodedAxis2Delta) enc[2] += BigInt(cond.encodedAxis2Delta);
+      const axisBytes = enc.map((e) => {
         const bytes = [];
         let v = e;
         while (v > 0n) { bytes.push(Number(v & 0xffn)); v >>= 8n; }
         return bytes;
       });
-      const index = bookId * PAGES + pageNo - 1;
+      const index = cond.bookId * PAGES + cond.page - 1;
       const raw = [64 + axisBytes[0].length, axisBytes[1].length, axisBytes[2].length,
         ...axisBytes[0], ...axisBytes[1], ...axisBytes[2],
         (index >> 16) & 0xff, (index >> 8) & 0xff, index & 0xff];
@@ -739,8 +765,15 @@ const LibraryFinder = (() => {
       return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     }
 
+    function condCoords(cond) {
+      const enc = encoded.slice();
+      if (cond.encodedAxis2Delta) enc[2] += BigInt(cond.encodedAxis2Delta);
+      return enc.map((e) => (e % 2n === 0n ? e / 2n : -(e + 1n) / 2n).toString());
+    }
+
     function preview(cond) {
-      const base = baseStream(cond.bookId, cond.page, WINDOW, lowDigits);
+      const base = baseStream(cond.bookId, cond.page, WINDOW,
+        cond.lowDigits !== undefined ? cond.lowDigits : lowDigits);
       const chars = base.map((v, pos) => {
         const req = required.get(pos);
         return ALPHABET[(v + (req ? req.digit : 0)) % 30];
@@ -761,7 +794,8 @@ const LibraryFinder = (() => {
       conflicts: [],
       coords: coords.map(String),
       books: conditions.map((cond) => ({
-        url: `${BASE_URL}/book/${bookCode(cond.bookId, cond.page)}`,
+        url: `${BASE_URL}/book/${bookCode(cond)}`,
+        coords: condCoords(cond),
         preview: preview(cond),
         span: [cond.pos, cond.pos + cond.effective.length],
         wildcards: wildcardPositions(cond),
@@ -796,14 +830,16 @@ const LibraryFinder = (() => {
      条件が軽くなることがある）。同点なら空白の合計が小さい方を優先する。
      無効な場合は従来通り両冊とも位置0から開始する */
   const MAX_LEADING_SPACES = 3;
-  function searchPlan(mainText, neighborText, allowLeadingSpace) {
+  function searchPlan(mainText, neighborText, allowLeadingSpace, floorDown) {
+    // 下の階は軸2の下位先頭桁が偶数かつ2以上（14/30通り）の候補だけ有効
+    const floorFactor = floorDown ? 30 / 14 : 1;
     if (!allowLeadingSpace) {
       const overlap = effectiveOverlap(mainText, neighborText);
       return {
         allowLeadingSpace: false,
         mainOffset: 0, neighborOffset: 0,
         mainPattern: mainText, neighborPattern: neighborText,
-        effectiveOverlap: overlap, expectedTrials: 30 ** overlap,
+        effectiveOverlap: overlap, expectedTrials: 30 ** overlap * floorFactor,
       };
     }
     let best = null;
@@ -816,7 +852,7 @@ const LibraryFinder = (() => {
           allowLeadingSpace: true,
           mainOffset: a, neighborOffset: b,
           mainPattern, neighborPattern,
-          effectiveOverlap: overlap, expectedTrials: 30 ** overlap,
+          effectiveOverlap: overlap, expectedTrials: 30 ** overlap * floorFactor,
         };
         if (!best || overlap < best.effectiveOverlap ||
             (overlap === best.effectiveOverlap && a + b < best.mainOffset + best.neighborOffset))
@@ -826,8 +862,8 @@ const LibraryFinder = (() => {
     return best;
   }
 
-  function expectedTrials(mainText, neighborText, allowLeadingSpace) {
-    return searchPlan(mainText, neighborText, allowLeadingSpace).expectedTrials;
+  function expectedTrials(mainText, neighborText, allowLeadingSpace, floorDown) {
+    return searchPlan(mainText, neighborText, allowLeadingSpace, floorDown).expectedTrials;
   }
 
   // 推定秒数。expectedは期待試行回数（平均）、rateは1秒あたりの試行回数
@@ -855,16 +891,16 @@ const LibraryFinder = (() => {
       if (text && input.allowLeadingSpace && text.length + MAX_LEADING_SPACES > WINDOW)
         errors.push(`${label}: 前に空白を入れると冒頭${WINDOW}文字を超えます。文字列を短くしてください`);
     }
-    if (!Number.isInteger(input.delta) || input.delta === 0)
+    if (!input.floorDown && (!Number.isInteger(input.delta) || input.delta === 0))
       errors.push("bookId差分は0でない整数にしてください");
-    else if (Math.abs(input.delta) >= BOOKS_PER_ROOM)
+    else if (!input.floorDown && Math.abs(input.delta) >= BOOKS_PER_ROOM)
       errors.push(`bookId差分の絶対値は${BOOKS_PER_ROOM - 1}以下にしてください`);
     // 基準位置（1冊目のbookId）が指定されていれば位置関係も検証する。
     // 未指定なら従来通り、両冊が範囲内に入る端に自動で寄せる
     if (input.mainBookId !== undefined && input.mainBookId !== null) {
       if (!Number.isInteger(input.mainBookId) || input.mainBookId < 0 || input.mainBookId >= BOOKS_PER_ROOM)
         errors.push(`基準位置のbookIdは0〜${BOOKS_PER_ROOM - 1}の整数にしてください`);
-      else if (Number.isInteger(input.delta) && input.delta !== 0) {
+      else if (!input.floorDown && Number.isInteger(input.delta) && input.delta !== 0) {
         const pair = validatePairPosition(input.mainBookId, input.delta, !!input.allowCross);
         errors.push(...pair.errors);
       }
@@ -875,6 +911,7 @@ const LibraryFinder = (() => {
   // 基準位置の決定: 指定があればそれを使い、無ければ差分から自動で決める
   function resolveMainBookId(input) {
     if (input.mainBookId !== undefined && input.mainBookId !== null) return input.mainBookId;
+    if (input.floorDown) return 0;
     return input.delta > 0 ? 0 : -input.delta;
   }
 
@@ -883,9 +920,9 @@ const LibraryFinder = (() => {
     const errors = validateSearch(input);
     if (errors.length) return { errors };
     const mainBookId = resolveMainBookId(input);
-    const neighborBookId = mainBookId + input.delta;
+    const neighborBookId = mainBookId + (input.floorDown ? 0 : input.delta);
     // 前に空白を許す場合は、空白込みのパターンで差分条件を作る
-    const plan = searchPlan(input.mainText, input.neighborText, !!input.allowLeadingSpace);
+    const plan = searchPlan(input.mainText, input.neighborText, !!input.allowLeadingSpace, !!input.floorDown);
     const overlap = Math.min(plan.mainPattern.length, plan.neighborPattern.length);
     const wantDiff = [];
     for (let i = 0; i < overlap; i++) {
@@ -909,7 +946,10 @@ const LibraryFinder = (() => {
     return {
       errors: [], input, mainBookId, neighborBookId, overlap, wantDiff, pow31,
       plan, mainOffset: plan.mainOffset, neighborOffset: plan.neighborOffset,
-      baseMain: hashBase(mainBookId), baseNeighbor: hashBase(neighborBookId),
+      baseMain: hashBase(mainBookId),
+      // 下の階は軸2の下位先頭桁が2減る分、種ハッシュが 2*31^3 だけ小さい
+      baseNeighbor: hashBase(neighborBookId) - (input.floorDown ? 2 * 31 ** 3 : 0),
+      floorDown: !!input.floorDown,
       digits: new Array(12).fill(0), lowHash: 0, trials: 0, done: false, found: null,
     };
   }
@@ -979,7 +1019,8 @@ const LibraryFinder = (() => {
       }
       if (ok) {
         const digits = digitsFromLowHash(X);
-        if (digits) {
+        if (digits && (!state.floorDown ||
+            (digits[8] >= 2 && digits[8] % 2 === 0))) {
           state.found = digits;
           state.done = true;
           state.lowHash = X;
@@ -1077,7 +1118,8 @@ const LibraryFinder = (() => {
         }
         if (ok) {
           const digits = digitsFromLowHash(X);
-          if (digits) {
+          if (digits && (!p.floorDown ||
+              (digits[8] >= 2 && digits[8] % 2 === 0))) {
             self.postMessage({ type: "found", trials, digits });
             return;
           }
@@ -1172,6 +1214,7 @@ const LibraryFinder = (() => {
     const result = solve({
       bookId: mainBookId,
       neighborDelta: input.delta,
+      floorDown: !!input.floorDown,
       allowCross: !!input.allowCross,
       exactText: true,
       main: { text: mainPattern + (mainTrailingSpace ? " " : ""), pos: 0, page: 1 },
@@ -1179,7 +1222,8 @@ const LibraryFinder = (() => {
     });
     return {
       ...result, neighborPos, mainPos: mainOffset,
-      neighborCondPos, mainBookId, neighborBookId: mainBookId + input.delta,
+      neighborCondPos, mainBookId,
+      neighborBookId: mainBookId + (input.floorDown ? 0 : input.delta),
     };
   }
 
@@ -1477,12 +1521,14 @@ const LibraryFinder = (() => {
   // 届いている場合は衝突回避のため入れない）
   function solveSearch(state) {
     const plan = state.plan ||
-      searchPlan(state.input.mainText, state.input.neighborText, !!state.input.allowLeadingSpace);
+      searchPlan(state.input.mainText, state.input.neighborText,
+        !!state.input.allowLeadingSpace, !!state.input.floorDown);
     const withSpace = plan.mainPattern.length < WINDOW &&
       plan.neighborPattern.length <= plan.mainPattern.length;
     return solve({
       bookId: state.mainBookId,
       neighborDelta: state.input.delta,
+      floorDown: !!state.input.floorDown,
       allowCross: !!state.input.allowCross,
       lowDigits: state.found,
       exactText: true,
@@ -1543,7 +1589,7 @@ if (typeof document !== "undefined") {
         if (picked.errors.length) return { bookId: null, errors: picked.errors };
         return { bookId: picked.bookId, errors: [], random: true, unspecified, scope: picked.scope };
       }
-      if (delta === null) {
+      if (delta === null || delta === 0) {
         const bookId = Math.floor(Math.random() * LibraryFinder.BOOKS_PER_ROOM);
         return { bookId, errors: [], random: true, unspecified, scope: "部屋全体（A〜L棚）" };
       }
@@ -1608,6 +1654,7 @@ if (typeof document !== "undefined") {
 
   function composeDelta() {
     const v = $("composeDirection").value;
+    if (v === "floor-down") return 0;
     return v === "custom" ? num("composeDelta") : Number(v);
   }
   $("composeDirection").addEventListener("change", () => {
@@ -1658,6 +1705,7 @@ if (typeof document !== "undefined") {
       : LibraryFinder.solve({
           bookId: base.bookId,
           neighborDelta: composeDelta(),
+          floorDown: $("composeDirection").value === "floor-down",
           allowCross: $("allowCross").checked,
           main: { text: $("mainText").value, pos: num("mainPos"), page: num("mainPage") },
           neighbor: $("useNeighbor").checked
@@ -1681,7 +1729,10 @@ if (typeof document !== "undefined") {
     $("mainUrl").href = result.main.url;
     $("mainOpen").href = result.main.url;
     renderPreview($("mainPreview"), result.main.preview, result.main.span, result.main.wildcards);
-    $("coords").textContent = `(${result.coords.join(", ")})`;
+    $("coords").textContent = result.neighborCoords &&
+        result.neighborCoords.join(",") !== result.coords.join(",")
+      ? `1冊目 (${result.coords.join(", ")}) / 2冊目 (${result.neighborCoords.join(", ")})`
+      : `(${result.coords.join(", ")})`;
     const hasNeighbor = !!result.neighbor;
     $("neighborResult").style.display = hasNeighbor ? "" : "none";
     $("neighborPreviewWrap").style.display = hasNeighbor ? "" : "none";
@@ -1820,6 +1871,7 @@ if (typeof document !== "undefined") {
   }
   function searchDelta() {
     const v = $("searchDirection").value;
+    if (v === "floor-down") return 0;
     return v === "custom" ? num("searchDelta") : Number(v);
   }
   function updateSearchExpect() {
@@ -1837,7 +1889,8 @@ if (typeof document !== "undefined") {
       return;
     }
     const a = $("searchMainText").value, b = $("searchNeighborText").value;
-    const plan = LibraryFinder.searchPlan(a, b, $("searchAllowLeadingSpace").checked);
+    const plan = LibraryFinder.searchPlan(a, b, $("searchAllowLeadingSpace").checked,
+      $("searchDirection").value === "floor-down");
     const overlap = plan.effectiveOverlap; // ワイルドカード位置を除いた実効重なり（空白込み）
     if (!a.length || !b.length) {
       $("searchExpect").innerHTML =
@@ -1857,6 +1910,7 @@ if (typeof document !== "undefined") {
     $(id).addEventListener("input", updateSearchExpect));
   $("searchPlacement").addEventListener("change", updateSearchExpect);
   $("searchAllowLeadingSpace").addEventListener("change", updateSearchExpect);
+  $("searchDirection").addEventListener("change", updateSearchExpect);
   $("searchDirection").addEventListener("change", () => {
     $("searchDelta").disabled = $("searchDirection").value !== "custom";
     syncBaseControls(searchBaseIds);
@@ -1913,7 +1967,10 @@ if (typeof document !== "undefined") {
     $("searchNeighborUrl").textContent = result.neighbor.url;
     $("searchNeighborUrl").href = result.neighbor.url;
     $("searchNeighborOpen").href = result.neighbor.url;
-    $("searchCoords").textContent = `(${result.coords.join(", ")})`;
+    $("searchCoords").textContent = result.neighborCoords &&
+        result.neighborCoords.join(",") !== result.coords.join(",")
+      ? `1冊目 (${result.coords.join(", ")}) / 2冊目 (${result.neighborCoords.join(", ")})`
+      : `(${result.coords.join(", ")})`;
     renderPreview($("searchMainPreview"), result.main.preview, result.main.span, result.main.wildcards);
     renderPreview($("searchNeighborPreview"), result.neighbor.preview, result.neighbor.span, result.neighbor.wildcards);
     $("searchResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -2042,7 +2099,8 @@ if (typeof document !== "undefined") {
         // GPU結果をCPUで検証してから採用する
         if (LibraryFinder.checkLowHash(searchState, X)) {
           const digits = LibraryFinder.digitsFromLowHash(X);
-          if (digits) {
+          if (digits && (!searchState.floorDown ||
+              (digits[8] >= 2 && digits[8] % 2 === 0))) {
             searchState.found = digits;
             searchState.done = true;
             finishSearch();
@@ -2094,6 +2152,7 @@ if (typeof document !== "undefined") {
           baseNeighbor: searchState.baseNeighbor,
           wantDiff: searchState.wantDiff,
           overlap: searchState.overlap,
+          floorDown: searchState.floorDown,
           startX: w,
           stride: count,
         });
@@ -2122,6 +2181,7 @@ if (typeof document !== "undefined") {
       mainText: $("searchMainText").value,
       neighborText: $("searchNeighborText").value,
       delta: searchDelta(),
+      floorDown: $("searchDirection").value === "floor-down",
       mainBookId: base.bookId, // nullなら自動（従来通り端に寄せる）
       allowCross: $("searchAllowCross").checked,
       allowLeadingSpace: $("searchAllowLeadingSpace").checked,
@@ -2457,6 +2517,7 @@ if (typeof document !== "undefined") {
     above: { main: "book above", neighbor: "https:example.com", direction: "-130", placement: "independent" },
     under: { main: "book under", neighbor: "https:example.com", direction: "130", placement: "independent" },
     left: { main: "left book", neighbor: "https:example.com", direction: "-1", placement: "independent" },
+    downstairs: { main: "downstairs", neighbor: "https:example.com", direction: "floor-down", placement: "independent" },
     first: { main: "right book", neighbor: "https:", direction: "1", placement: "first" },
     wild: { main: "right book", neighbor: "https:*****.com", direction: "1", placement: "independent" },
   };
